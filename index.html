@@ -67,6 +67,17 @@
   .vendi { flex: none; align-self: center; border: 0; border-radius: 9px; padding: 6px 10px; font: 600 13px inherit;
            font-family: inherit; background: var(--verde); color: #fff; }
   .vendi:disabled { background: transparent; color: var(--hint); border: 1px solid var(--hint); opacity: .6; }
+  .kpis { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 10px; }
+  .kpi { background: var(--bg); border-radius: 10px; padding: 8px 10px; }
+  .kpi .medio { font-size: 16px; margin: 2px 0; }
+  .giornoNav { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
+  .giornoNav span { flex: 1; text-align: center; }
+  .giornoNav button { border: 1px solid var(--hint); background: transparent; color: var(--tx); border-radius: 9px;
+                      padding: 6px 10px; font: 14px inherit; font-family: inherit; }
+  #gPick { width: 100%; margin-top: 6px; padding: 6px; border-radius: 9px; border: 1px solid var(--hint);
+           background: var(--bg); color: var(--tx); font: 14px inherit; font-family: inherit; }
+  .fisc th { text-align: left; font-weight: 400; font-size: 12px; color: var(--hint); }
+  .fisc td:nth-child(2), .fisc th:nth-child(2) { text-align: right; }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
   .chip { border: 1px solid var(--hint); background: transparent; color: var(--hint); border-radius: 16px;
           padding: 4px 10px; font: 13px inherit; font-family: inherit; }
@@ -178,8 +189,8 @@
     { k: "6M", nome: "ultimi 6 mesi", serie: "q", giorni: 183 },
     { k: "1A", nome: "ultimo anno", serie: "d", giorni: 365 },
   ];
-  let scala = "6M", P = null;              // P = prezzi pubblici (prezzi.json), caricati dopo l'avvio
-  fetch("prezzi.json", { cache: "no-store" }).then(r => r.ok ? r.json() : null).then(j => { P = j; aggiorna(); }).catch(() => {});
+  let scala = "6M", P = null, pFatto = false;              // P = prezzi pubblici (prezzi.json), caricati dopo l'avvio
+  fetch("prezzi.json", { cache: "no-store" }).then(r => r.ok ? r.json() : null).then(j => { P = j; aggiorna(); }).catch(() => {}).finally(() => { pFatto = true; provaStorico(); });
 
   // punti [tempo ms, prezzo] della scala scelta; in mancanza dei prezzi pubblici, gli ultimi 7 giorni dal link
   function punti() {
@@ -409,7 +420,7 @@
       });
     }
   }
-  const H = D.h && D.h.t && D.h.t.length ? D.h : null;
+  let H = D.h && D.h.t && D.h.t.length ? D.h : null;
   const movFiltro = { d: true, p: true, t: true, g: true };   // depositi, prelievi, trasferimenti, linea guadagni
   let movTutti = false;
   const NOMI_MOV = { d: "Deposito", p: "Prelievo", t: "Cripto trasferite a Revolut X" };
@@ -471,11 +482,12 @@
                : `<polygon points="${forma}" fill="${col}" stroke="var(--sec)" stroke-width="1.5"/>`;
     });
     h += `<line class="croce" x1="0" x2="0" y1="0" y2="${Hh}" stroke="var(--hint)" stroke-width="1" visibility="hidden"/>`;
+    h += `<line class="selg" x1="0" x2="0" y1="0" y2="${Hh}" stroke="var(--tx)" stroke-width="1.5" stroke-dasharray="2 2" visibility="hidden"/>`;
     svg.innerHTML = h;
     p.X = X; p.W = W;
   }
   // tocco/passaggio sul grafico: mostra i valori a quella data
-  function tocco(p, info, testo) {
+  function tocco(p, info, testo, scegli) {
     const svg = $(p.id); if (!svg) return;
     const mostraIn = t => {
       const i = indice(t);
@@ -488,6 +500,10 @@
       mostraIn(p.x0 + (ev.clientX - r.left) / r.width * (p.x1 - p.x0));
     };
     svg.addEventListener("pointerdown", muovi); svg.addEventListener("pointermove", muovi);
+    if (scegli) svg.addEventListener("pointerup", ev => {
+      const r = svg.getBoundingClientRect();
+      scegli(indice(p.x0 + (ev.clientX - r.left) / r.width * (p.x1 - p.x0)));
+    });
     svg.addEventListener("pointerleave", () => { $(info).innerHTML = testo(H.t.length - 1, true);
       svg.querySelector(".croce").setAttribute("visibility", "hidden"); });
     $(info).innerHTML = testo(H.t.length - 1, true);
@@ -578,6 +594,199 @@
     return h;
   }
 
+  // ---------------------------------------------------------------- storico giorno per giorno ("plancia")
+  // storico.bin = storico CEX.IO cifrato (AES-GCM); la chiave arriva solo nel link dopo "#" (D.k).
+  // Dal giorno dopo la fine dello storico si continua con il portafoglio ombra del bot (D.ci, D.e)
+  // e con i prezzi pubblici giornalieri (prezzi.json).
+  let S = null, selDay = null, fileStorico = null;
+  const GIORNI = ["dom", "lun", "mar", "mer", "gio", "ven", "sab"];
+  async function caricaStorico() {
+    if (!D.k || !window.crypto || !crypto.subtle || typeof DecompressionStream === "undefined") return null;
+    try {
+      const r = await fetch("storico.bin", { cache: "no-store" });
+      if (!r.ok) return null;
+      const b = new Uint8Array(await r.arrayBuffer());
+      let k = D.k.replace(/-/g, "+").replace(/_/g, "/"); while (k.length % 4) k += "=";
+      const chiave = await crypto.subtle.importKey("raw", Uint8Array.from(atob(k), c => c.charCodeAt(0)), "AES-GCM", false, ["decrypt"]);
+      const chiaro = await crypto.subtle.decrypt({ name: "AES-GCM", iv: b.slice(0, 12) }, chiave, b.slice(12));
+      const flusso = new Blob([chiaro]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+      return JSON.parse(await new Response(flusso).text());
+    } catch (e) { return null; }
+  }
+  function costruisciStorico(F) {
+    const t0 = Date.parse(F.s + "T00:00:00Z"), DAY = 86400000;
+    const oggi = new Date(), oggiUTC = Date.UTC(oggi.getFullYear(), oggi.getMonth(), oggi.getDate());
+    const N = Math.max(F.n, Math.round((oggiUTC - t0) / DAY) + 1), C = F.C.slice(), K = C.length;
+    const giornoDi = th => Math.floor((th * 3600000 + 3600000 - t0) / DAY);       // ora di Roma (inverno)
+    const eur = new Float64Array(N), dep = new Float64Array(N), wd = new Float64Array(N), fee = new Float64Array(N);
+    const realG = new Float64Array(N), q = [], cost = [], px = [], realC = [], ev = [];
+    for (let i = 0; i < N; i++) { q.push(new Float64Array(K)); cost.push(new Float64Array(K)); px.push(new Float64Array(K)); realC.push(new Float64Array(K)); ev.push([]); }
+    // parte CEX.IO
+    let e = 0; F.eur.forEach((x, i) => { e += x; eur[i] = e / 100; });
+    let s = 0; const sn = F.sn; const qq = new Float64Array(K), cc = new Float64Array(K);
+    let d_ = 0, w_ = 0, f_ = 0;
+    const evG = {}; F.ev.forEach(x => (evG[x[0]] = evG[x[0]] || []).push(x));
+    const rcG = {}; F.rc.forEach(x => (rcG[x[0]] = rcG[x[0]] || []).push(x));
+    const ultPx = new Float64Array(K);
+    for (let i = 0; i < F.n; i++) {
+      while (s < sn.length && sn[s][0] === i) { qq[sn[s][1]] = sn[s][2]; cc[sn[s][1]] = sn[s][3]; s++; }
+      (evG[i] || []).forEach(x => {
+        const tipo = F.tipi[x[2]];
+        if (x[3] < 0) { if (tipo.startsWith("VERSAMENTO")) d_ += x[4]; else if (tipo.startsWith("PRELIEVO")) w_ -= x[4]; }
+        else { f_ += x[7] || 0; if (x[5] > 0) ultPx[x[3]] = x[5]; }
+        ev[i].push({ ora: x[1], tipo, c: x[3] < 0 ? "EUR" : C[x[3]], q: x[4], p: x[5], tot: x[6], comm: x[7], nota: x[8] || "" });
+      });
+      (rcG[i] || []).forEach(x => { realC[i][x[1]] += x[2]; realG[i] += x[2]; });
+      for (let k = 0; k < K; k++) {
+        const m = F.px[C[k]] && F.px[C[k]][i];
+        px[i][k] = m || ultPx[k]; q[i][k] = qq[k]; cost[i][k] = cc[k];
+      }
+      dep[i] = d_; wd[i] = w_; fee[i] = f_;
+    }
+    // dopo lo storico: portafoglio ombra del bot
+    const perGiorno = {};
+    if (D.ci) (perGiorno[giornoDi(D.ci[0])] = perGiorno[giornoDi(D.ci[0])] || []).push({ cap: D.ci[1], th: D.ci[0] });
+    (D.e || []).forEach(x => (perGiorno[giornoDi(x[0])] = perGiorno[giornoDi(x[0])] || []).push({ op: x }));
+    const pxPub = (c, i) => {
+      const ser = P && P.m && P.m[c] && P.m[c].d; if (!ser || !ser.v.length) return 0;
+      const j = Math.floor((t0 + i * DAY - ser.t0) / ser.dt);
+      return j >= 0 && j < ser.v.length ? ser.v[j] : 0;
+    };
+    for (let i = F.n; i < N; i++) {
+      for (let k = 0; k < K; k++) { qq[k] = q[i - 1][k]; cc[k] = cost[i - 1][k]; px[i][k] = px[i - 1][k]; }
+      let eu = eur[i - 1];
+      (perGiorno[i] || []).forEach(o => {
+        if (o.cap) { eu += o.cap; d_ += o.cap;
+          ev[i].push({ ora: new Date(o.th * 3600000).toTimeString().slice(0, 5), tipo: "VERSAMENTO", c: "EUR", q: o.cap, p: 0, tot: o.cap, comm: 0, nota: "euro virtuali del portafoglio ombra", sim: 1 }); return; }
+        const [th, c, lato, qn, pr, euro, gu] = o.op, k = C.indexOf(c);
+        if (k < 0) return;
+        if (lato === "A") { qq[k] += qn; cc[k] += euro; eu -= euro; }
+        else { const medio = qq[k] > 1e-15 ? cc[k] / qq[k] : 0; cc[k] -= medio * qn; qq[k] -= qn; eu += euro; realC[i][k] += gu; realG[i] += gu; }
+        ev[i].push({ ora: new Date(th * 3600000).toTimeString().slice(0, 5), tipo: lato === "A" ? "ACQUISTO" : "VENDITA", c, q: lato === "A" ? qn : -qn, p: pr, tot: euro, comm: 0, nota: "", sim: 1 });
+      });
+      for (let k = 0; k < K; k++) {
+        q[i][k] = qq[k]; cost[i][k] = cc[k];
+        const pp = i === N - 1 && D.m[C[k]] ? D.m[C[k]].p : pxPub(C[k], i);
+        if (pp) px[i][k] = pp;
+      }
+      eur[i] = eu; dep[i] = d_; wd[i] = w_; fee[i] = f_;
+    }
+    // serie per il grafico (stesso formato di D.h)
+    const val = [], cum = [], gC = {}; let r = 0; const rk = new Float64Array(K);
+    C.forEach(c => gC[c] = []);
+    for (let i = 0; i < N; i++) {
+      let v = eur[i]; for (let k = 0; k < K; k++) v += q[i][k] * px[i][k];
+      val.push(v); r += realG[i]; cum.push(r);
+      for (let k = 0; k < K; k++) { rk[k] += realC[i][k]; gC[C[k]].push(rk[k]); }
+    }
+    const mv = [], u = {};
+    ev.forEach((lista, i) => lista.forEach(x => {
+      const th = (t0 + i * DAY) / 3600000 + 12;
+      if (x.c === "EUR") { if (x.tipo.startsWith("VERSAMENTO")) mv.push([th, x.q, "d", x.sim ? 1 : 0]); else if (x.tipo.startsWith("PRELIEVO")) mv.push([th, x.q, "p", 0]); }
+      else { u[x.c] = th; if (x.tipo.startsWith("TRASFERIMENTO")) { const k = C.indexOf(x.c); mv.push([th, -(cost[i][k] / (q[i][k] || 1)) * Math.abs(x.q), "t", 0]); } }
+    }));
+    const H_ = { o: "storico CEX.IO dal 2021 + portafoglio ombra del bot", t: [], val, v: [], g: Object.assign({ tot: cum }, gC), mv, u };
+    for (let i = 0; i < N; i++) { H_.t.push((t0 + i * DAY) / 3600000 + 12); H_.v.push(dep[i] - wd[i]); }
+    return { F, N, C, t0, eur, dep, wd, fee, q, cost, px, realG, realC, ev, val, cum, fineCEX: F.n - 1, H: H_ };
+  }
+  function regime(y) {
+    if (y <= 2022) return { t: "Regime precedente al 2023 (cripto trattate come valute estere): tassazione solo in casi particolari.", r: null };
+    if (y <= 2024) return { t: "2023–2024: plusvalenze tassate al 26% solo se il totale dell'anno supera 2.000 €.", r: 0.26, soglia: 2000 };
+    if (y === 2025) return { t: "2025: imposta sostitutiva 26% su tutte le plusvalenze (soglia abolita).", r: 0.26 };
+    return { t: "Dal 2026: imposta sostitutiva 33%. Minusvalenze riportabili per 4 anni.", r: 0.33 };
+  }
+  const dataDi = i => new Date(S.t0 + i * 86400000);
+  const fmtG = i => { const d = dataDi(i); return String(d.getUTCDate()).padStart(2, "0") + "/" + String(d.getUTCMonth() + 1).padStart(2, "0") + "/" + d.getUTCFullYear(); };
+  const isoG = i => dataDi(i).toISOString().slice(0, 10);
+  const kpi = (l, v, d) => `<div class="kpi"><div class="lab">${l}</div><div class="medio">${v}</div><div class="piccolo">${d}</div></div>`;
+  const conSegno = x => `<b style="color:${colSegno(x)}">${segnoEur(x)}</b>`;
+
+  function cardGiorno() {
+    if (!S) return D.k ? `<div class="card"><div class="lab">Giorno per giorno</div><div class="piccolo" style="margin-top:4px">Carico lo storico…</div></div>` : "";
+    return `<div class="card" id="giorno"></div>`;
+  }
+  function renderGiorno() {
+    const el = $("giorno"); if (!el || !S) return;
+    const i = selDay, y = dataDi(i).getUTCFullYear(), K = S.C.length;
+    let crip = 0, costo = 0; for (let k = 0; k < K; k++) { crip += S.q[i][k] * S.px[i][k]; costo += S.cost[i][k]; }
+    const tot = S.eur[i] + crip, lat = crip - costo, netto = S.dep[i] - S.wd[i];
+    let ytd = 0; const ytdC = new Float64Array(K);
+    for (let j = i; j >= 0 && dataDi(j).getUTCFullYear() === y; j--) { ytd += S.realG[j]; for (let k = 0; k < K; k++) ytdC[k] += S.realC[j][k]; }
+    const rg = regime(y);
+    const tasse = rg.r == null ? "regime pre-2023" : rg.soglia ? (ytd > rg.soglia ? "sopra soglia: imposta stimata " + eur(ytd * rg.r) : "sotto la soglia di 2.000 €: nessuna imposta")
+                                                   : (ytd > 0 ? "imposta stimata " + eur(ytd * rg.r) : "nessuna imposta (minusvalenza)");
+    const dopo = i > S.fineCEX;
+    let h = `<div class="riga"><span class="lab">Giorno per giorno</span><span class="piccolo">${dopo ? "Revolut X · portafoglio ombra" : "conto CEX.IO"}</span></div>
+      <div class="giornoNav">
+        <button id="gPm" title="Giorno con movimenti precedente">⏮</button><button id="gP" title="Giorno precedente">◀</button>
+        <span class="medio" id="gData">${GIORNI[dataDi(i).getUTCDay()]} ${fmtG(i)}</span>
+        <button id="gN" title="Giorno successivo">▶</button><button id="gNm" title="Giorno con movimenti successivo">⏭</button>
+      </div>
+      <input type="date" id="gPick" min="${isoG(0)}" max="${isoG(S.N - 1)}" value="${isoG(i)}" aria-label="Scegli il giorno">
+      <div class="piccolo" style="margin-top:2px">Tocca il grafico per scegliere il giorno.</div>
+      <div class="kpis">
+        ${kpi("Saldo totale", eur(tot), "euro + valore cripto")}
+        ${kpi("Euro sul conto", eur(S.eur[i]), dopo ? "cassa del portafoglio ombra" : "Wallet + Spot")}
+        ${kpi("Valore cripto", eur(crip), "costo fiscale " + eur(costo))}
+        ${kpi("Plus/minus latente", conSegno(lat), "valore cripto − costo")}
+        ${kpi("Realizzato " + y + " a oggi", conSegno(ytd), tasse)}
+        ${kpi("Versato netto", eur(netto), "versato " + eur(S.dep[i]) + " · prelevato " + eur(S.wd[i]))}
+        ${kpi("Risultato complessivo", conSegno(tot - netto), "saldo − versato netto")}
+      </div>
+      <div class="lab" style="margin-top:12px">Portafoglio a fine giornata</div>`;
+    let righe = "";
+    S.C.forEach((c, k) => {
+      const qn = S.q[i][k], p = S.px[i][k], v = qn * p, cb = S.cost[i][k];
+      if (Math.abs(v) < 0.005 && Math.abs(cb) < 0.005) return;      // residui trascurabili
+      const m = qn > 1e-12 ? cb / qn : 0, l = v - cb;
+      righe += `<div class="ord"><span class="cosa"><b>${c}</b> ${qta(qn)} × ${prz(p)}
+        <span class="gu">costo medio ${m ? prz(m) : "–"} · costo ${eur(cb)} · latente ${conSegno(l)} · peso ${tot > 0 ? num(100 * v / tot, 1) + "%" : "–"}</span></span>
+        <span class="medio">${eur(v)}</span></div>`;
+    });
+    righe += `<div class="ord"><span class="cosa"><b>EUR</b><span class="gu">peso ${tot > 0 ? num(100 * S.eur[i] / tot, 1) + "%" : "–"}</span></span><span class="medio">${eur(S.eur[i])}</span></div>`;
+    h += righe + `<div class="ord"><span class="cosa"><b>Totale</b><span class="gu">costo ${eur(costo)} · latente ${conSegno(lat)}</span></span><span class="medio">${eur(tot)}</span></div>`;
+    // anno fiscale
+    let fr = "";
+    S.C.forEach((c, k) => { if (Math.abs(ytdC[k]) >= 0.005) fr += `<tr><td>${c}</td><td>${conSegno(ytdC[k])}</td><td>${Math.abs(S.realC[i][k]) >= 0.005 ? conSegno(S.realC[i][k]) : ""}</td></tr>`; });
+    h += `<div class="lab" style="margin-top:12px">Anno fiscale ${y} – realizzato fino a questo giorno</div>
+      <table class="tot fisc"><tr><th>Moneta</th><th>Da inizio anno</th><th>Di cui oggi</th></tr>
+      ${fr || `<tr><td colspan="3" class="piccolo">Nessuna vendita finora in questo anno.</td></tr>`}
+      <tr><td><b>Totale</b></td><td>${conSegno(ytd)}</td><td>${Math.abs(S.realG[i]) >= 0.005 ? conSegno(S.realG[i]) : ""}</td></tr></table>
+      <div class="piccolo" style="margin-top:4px">${rg.t} Stima con il costo medio.</div>`;
+    // movimenti del giorno
+    const lista = S.ev[i];
+    h += `<div class="lab" style="margin-top:12px">Movimenti del giorno${lista.length ? ` (${lista.length})` : ""}</div>`;
+    if (!lista.length) h += `<div class="piccolo">Nessun movimento in questo giorno.</div>`;
+    lista.forEach(x => {
+      const eurx = x.c === "EUR";
+      h += `<div class="ord"><span class="cosa">${x.ora} · ${x.tipo.toLowerCase()}${x.sim ? `<span class="tag">simulato</span>` : ""}
+        <span class="gu">${eurx ? "" : `${qta(Math.abs(x.q))} ${x.c}${x.p ? " a " + prz(x.p) : ""}`}${x.comm ? ` · commissione ${eur(x.comm)}` : ""}${x.nota ? ` · ${x.nota}` : ""}</span></span>
+        <span class="medio">${eurx ? segnoEur(x.q) : x.tot ? eur(x.tot) : ""}</span></div>`;
+    });
+    // totali
+    let giorniMov = 0; for (let j = 0; j <= i; j++) if (S.ev[j].length) giorniMov++;
+    let realTot = 0; for (let j = 0; j <= i; j++) realTot += S.realG[j];
+    h += `<div class="lab" style="margin-top:12px">Totali dall'apertura del conto</div>
+      <table class="tot"><tr><td>Versato</td><td>${eur(S.dep[i])}</td></tr><tr><td>Prelevato verso banca/carta</td><td>${eur(S.wd[i])}</td></tr>
+      <tr><td>Commissioni di trading pagate</td><td>${eur(S.fee[i])}</td></tr>
+      <tr><td>Plus/minusvalenze realizzate</td><td>${conSegno(realTot)}</td></tr>
+      <tr><td>Giorni con movimenti fino a oggi</td><td>${giorniMov}</td></tr></table>`;
+    el.innerHTML = h;
+    const vai = j => { selDay = Math.max(0, Math.min(S.N - 1, j)); renderGiorno(); segnaGiorno(); };
+    $("gP").onclick = () => vai(selDay - 1); $("gN").onclick = () => vai(selDay + 1);
+    $("gPm").onclick = () => { for (let j = selDay - 1; j >= 0; j--) if (S.ev[j].length) return vai(j); };
+    $("gNm").onclick = () => { for (let j = selDay + 1; j < S.N; j++) if (S.ev[j].length) return vai(j); };
+    $("gPick").onchange = ev => { const v = ev.target.value; if (v) vai(Math.round((Date.parse(v + "T00:00:00Z") - S.t0) / 86400000)); };
+  }
+  let pAnd = null;
+  function segnaGiorno() {
+    const svg = $("gA"); if (!svg || !pAnd || !S) return;
+    const l = svg.querySelector(".selg"); if (!l) return;
+    const x = pAnd.X(H.t[selDay]);
+    l.setAttribute("x1", x.toFixed(1)); l.setAttribute("x2", x.toFixed(1));
+    l.setAttribute("visibility", x >= 0 && x <= pAnd.W ? "visible" : "hidden");
+  }
+
   function wallet() {
     const W = D.w || {}, ore = new Date(D.t * 1000);
     const hh = String(ore.getHours()).padStart(2, "0") + ":" + String(ore.getMinutes()).padStart(2, "0");
@@ -598,7 +807,7 @@
         <div class="grande">${eur(W.val || 0)}</div>
         <div class="piccolo">rispetto al portafoglio fermo <b style="color:${colSegno(diff)}">${segnoEur(diff)}</b>
           · guadagni incassati ${eur(W.plus || 0)}</div>
-      </div>` + cardAndamento() + cardMovimenti() + `
+      </div>` + cardAndamento() + cardGiorno() + `
       <div class="card">
         <div class="riga"><span class="lab">Cassa del portafoglio ombra</span><span class="medio">${eur(W.tot || 0)}</span></div>
         <div class="barra" role="img" aria-label="Cassa impegnata e libera">
@@ -632,9 +841,11 @@
                                          { v: H.v, col: "var(--hint)", gradini: true, tratt: true, ancora: true }];
       if (movFiltro.g) serie.push({ v: H.g.tot, col: "var(--arancio)" });
       const pA = pannello("gA", 190, serie, H.mv, movFiltro.g);
-      pA.assiY = true; disegnaW(pA);
+      pA.assiY = true; disegnaW(pA); pAnd = pA;
       tocco(pA, "infoA", (i, ult) => `${ult ? "oggi" : giorno(H.t[i])} · valore <b>${eur(val[i])}</b> · versato <b>${eur(H.v[i])}</b>` +
-        (movFiltro.g ? ` · guadagni <b style="color:${colSegno(H.g.tot[i])}">${segnoEur(H.g.tot[i])}</b>` : ""));
+        (movFiltro.g ? ` · guadagni <b style="color:${colSegno(H.g.tot[i])}">${segnoEur(H.g.tot[i])}</b>` : ""),
+        S ? i => { selDay = i; renderGiorno(); segnaGiorno(); } : null);
+      if (S) { renderGiorno(); segnaGiorno(); }
       [...$("vWallet").querySelectorAll(".chip")].forEach(b => b.onclick = () => { movFiltro[b.dataset.k] = !movFiltro[b.dataset.k]; wallet(); });
       if ($("bMov")) $("bMov").onclick = () => { movTutti = !movTutti; wallet(); };
     } else if (H && H.g && H.g[wcoin]) {
@@ -687,6 +898,13 @@
   if (D.g && D.r) $("notaGiro").textContent = "La pagina resta aperta: il bot registra l'ordine subito e lo conferma in chat tra 1–2 minuti.";
   imposta();
   mostra(vista);
+  // storico giorno per giorno: serve il file cifrato e (per i giorni dopo lo storico) i prezzi pubblici
+  function provaStorico() {
+    if (S || !fileStorico || !pFatto) return;
+    try { S = costruisciStorico(fileStorico); H = S.H; selDay = S.N - 1; } catch (e) { S = null; return; }
+    if (vista === "w") wallet();
+  }
+  caricaStorico().then(F => { fileStorico = F; provaStorico(); });
 })();
 </script>
 </body>

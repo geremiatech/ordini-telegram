@@ -23,7 +23,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Prezzi pubblici Revolut X
-        run: python3 prezzi.py && cp index.html sito/
+        run: python3 prezzi.py && cp index.html storico.bin sito/
       - uses: actions/upload-pages-artifact@v3
         with:
           path: sito
