@@ -43,11 +43,28 @@
   .nota { font-size: 12px; color: var(--hint); text-align: center; margin-top: 4px; }
   #invia { display: none; width: 100%; padding: 13px; border: 0; border-radius: 12px; background: var(--acc);
            color: var(--acctx); font: 600 15px inherit; font-family: inherit; margin-top: 8px; }
+  .schede { display: flex; background: var(--sec); border-radius: 12px; padding: 3px; margin-bottom: 12px; }
+  .schede button { flex: 1; padding: 8px 0; border: 0; border-radius: 9px; background: transparent; color: var(--hint);
+                   font: 600 14px inherit; font-family: inherit; }
+  .schede button.on { background: var(--bg); color: var(--tx); }
+  .barra { height: 8px; border-radius: 4px; background: var(--bg); overflow: hidden; margin: 8px 0 4px; display: flex; gap: 2px; }
+  .barra i { display: block; height: 100%; }
+  .ord { display: flex; align-items: baseline; gap: 8px; padding: 7px 0; border-top: 1px solid var(--bg);
+         font-variant-numeric: tabular-nums; font-size: 14px; }
+  .ord:first-of-type { border-top: 0; }
+  .ord .pt { width: 8px; height: 8px; border-radius: 4px; flex: none; transform: translateY(-1px); }
+  .ord .cosa { flex: 1; }
+  .ord .dist { color: var(--hint); font-size: 13px; }
+  .tag { font-size: 11px; color: var(--hint); border: 1px solid var(--hint); border-radius: 8px; padding: 0 5px; margin-left: 4px; }
+  #vWallet { display: none; }
   #vuoto { display: none; text-align: center; color: var(--hint); margin-top: 40px; }
 </style>
 </head>
 <body>
 <div id="app">
+  <div class="schede" id="schede"><button data-v="o">🛒 Nuovo ordine</button><button data-v="w">👛 Wallet</button></div>
+  <div id="vWallet"></div>
+  <div id="vOrdine">
   <div class="monete" id="monete"></div>
 
   <div class="card">
@@ -79,8 +96,9 @@
 
   <button id="invia">Invia ordine</button>
   <div class="nota">L'ordine resta in attesa e si esegue da solo se il prezzo scende fin lì.<br>Il bot lo registra al suo prossimo giro. <b>Simulazione: nessun ordine reale.</b></div>
+  </div>
 </div>
-<div id="vuoto">Apri questa pagina dal pulsante <b>🛒 Nuovo ordine</b> nella chat del bot.</div>
+<div id="vuoto">Apri questa pagina dai pulsanti <b>🛒 Nuovo ordine</b> o <b>👛 Wallet</b> nella chat del bot.</div>
 
 <script>
 (function () {
@@ -99,6 +117,7 @@
     } catch (e) { return null; }
   }
   const D = leggiDati();
+  let vista = /(^|[#&])v=w(&|$)/.test(location.hash) ? "w" : "o";
   if (!D || !D.m || !Object.keys(D.m).length) {
     document.getElementById("app").style.display = "none";
     document.getElementById("vuoto").style.display = "block";
@@ -198,6 +217,7 @@
   }
 
   function aggiorna() {
+    if (vista !== "o") return;
     const { m, dist, p, e } = stato();
     $("prezzo").textContent = prz(p);
     $("distanza").textContent = dist === 0 ? "al prezzo attuale" : "−" + num(dist * 100, 1) + "%";
@@ -268,7 +288,69 @@
   };
   $("invia").onclick = invia;
   if (tg && tg.MainButton) tg.MainButton.onClick(invia);
+
+  // ---------------------------------------------------------------- Wallet
+  const pc = (x, d = 1) => (x >= 0 ? "+" : "−") + num(Math.abs(x) * 100, d) + "%";
+  function qta(q) {
+    return q >= 1000 ? num(q, 0) : q >= 1 ? num(q, 4).replace(/,?0+$/, "") : q.toLocaleString("it-IT", { maximumSignificantDigits: 6 });
+  }
+  function wallet() {
+    const W = D.w || {}, ore = new Date(D.t * 1000);
+    const hh = String(ore.getHours()).padStart(2, "0") + ":" + String(ore.getMinutes()).padStart(2, "0");
+    const diff = (W.val || 0) - (W.fermo || 0), lib = Math.max(0, (W.tot || 0) - (W.imp || 0));
+    const qImp = W.tot ? (W.imp || 0) / W.tot : 0;
+    let h = `<div class="card">
+      <div class="riga"><span class="lab">Valore portafoglio ombra</span><span class="piccolo">dati delle ${hh}</span></div>
+      <div class="grande">${eur(W.val || 0)}</div>
+      <div class="piccolo">rispetto al portafoglio fermo <b style="color:${diff >= 0 ? "var(--verde)" : "var(--rosso)"}">${diff >= 0 ? "+" : "−"}${eur(Math.abs(diff))}</b>
+        · guadagni incassati ${eur(W.plus || 0)}</div>
+    </div>
+    <div class="card">
+      <div class="riga"><span class="lab">Cassa</span><span class="medio">${eur(W.tot || 0)}</span></div>
+      <div class="barra" role="img" aria-label="Cassa impegnata e libera">
+        <i style="width:${(qImp * 100).toFixed(1)}%;background:var(--arancio)"></i><i style="flex:1;background:var(--verde)"></i></div>
+      <div class="riga piccolo"><span><span style="color:var(--arancio)">■</span> impegnata negli acquisti ${eur(W.imp || 0)}</span>
+        <span><span style="color:var(--verde)">■</span> libera ${eur(lib)}</span></div>
+      ${W.prop ? `<div class="piccolo" style="margin-top:6px">🛒 ${W.prop} scalini proposti aspettano la tua risposta nella chat</div>` : ""}
+    </div>`;
+    for (const c of Object.keys(D.m)) {
+      const m = D.m[c], val = (m.q || 0) * m.p, ord = m.o || [];
+      const carico = m.pm ? ` · carico medio ${prz(m.pm)} (${pc(m.p / m.pm - 1, 0)})` : "";
+      h += `<div class="card" data-c="${c}">
+        <div class="riga"><span class="medio">${c}</span><span class="medio">${eur(val)}</span></div>
+        <div class="piccolo">${qta(m.q || 0)} ${c} · prezzo ${prz(m.p)}${carico}</div>
+        <div style="margin-top:6px">`;
+      if (!ord.length) h += `<div class="piccolo">nessun ordine aperto</div>`;
+      for (const [lato, pr, e, tipo] of ord) {
+        const acq = lato === "B", d = pr / m.p - 1;
+        const tag = tipo === "m" ? `<span class="tag">✋ tuo</span>` : tipo === "p" ? `<span class="tag">📈 proporz.</span>` : "";
+        h += `<div class="ord"><span class="pt" style="background:${acq ? "var(--verde)" : "var(--rosso)"}"></span>
+          <span class="cosa">${acq ? "compra" : "vende"} ${eur(e)} a ${prz(pr)}${tag}</span><span class="dist">${pc(d)}</span></div>`;
+      }
+      h += `</div></div>`;
+    }
+    h += `<div class="nota">Dati dell'ultimo giro del bot (${hh}). Per aggiornarli scrivi <b>ordine</b> al bot.<br>
+      Tocca una moneta per fare un nuovo ordine. <b>Simulazione: nessun ordine reale.</b></div>`;
+    $("vWallet").innerHTML = h;
+    [...$("vWallet").querySelectorAll("[data-c]")].forEach(el => el.onclick = () => { coin = el.dataset.c; mostra("o"); imposta(); });
+  }
+
+  function mostra(v) {
+    vista = v;
+    [...$("schede").children].forEach(b => b.classList.toggle("on", b.dataset.v === v));
+    $("vWallet").style.display = v === "w" ? "block" : "none";
+    $("vOrdine").style.display = v === "o" ? "block" : "none";
+    if (v === "w") {
+      wallet();
+      if (tg && tg.MainButton) tg.MainButton.hide();
+    } else {
+      aggiorna();
+    }
+    window.scrollTo(0, 0);
+  }
+  [...$("schede").children].forEach(b => b.onclick = () => mostra(b.dataset.v));
   imposta();
+  mostra(vista);
 })();
 </script>
 </body>
