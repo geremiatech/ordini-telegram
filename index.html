@@ -67,6 +67,14 @@
   .vendi { flex: none; align-self: center; border: 0; border-radius: 9px; padding: 6px 10px; font: 600 13px inherit;
            font-family: inherit; background: var(--verde); color: #fff; }
   .vendi:disabled { background: transparent; color: var(--hint); border: 1px solid var(--hint); opacity: .6; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .chip { border: 1px solid var(--hint); background: transparent; color: var(--hint); border-radius: 16px;
+          padding: 4px 10px; font: 13px inherit; font-family: inherit; }
+  .chip.on { border-color: var(--tx); color: var(--tx); background: var(--bg); }
+  .tot { width: 100%; border-collapse: collapse; margin-top: 6px; font-size: 14px; font-variant-numeric: tabular-nums; }
+  .tot td { padding: 3px 0; } .tot td:last-child { text-align: right; }
+  .altri { width: 100%; margin-top: 8px; padding: 7px; border: 1px solid var(--hint); border-radius: 10px;
+           background: transparent; color: var(--tx); font: 13px inherit; font-family: inherit; }
   .filtro button { padding: 9px 0; font-size: 13px; }
   .filtro .altre { flex: 1.4; }
   .menuAltre { display: flex; gap: 6px; margin: -6px 0 12px; padding: 6px; background: var(--sec); border-radius: 12px; }
@@ -387,7 +395,16 @@
   function qta(q) {
     return q >= 1000 ? num(q, 0) : q >= 1 ? num(q, 4).replace(/,?0+$/, "") : q.toLocaleString("it-IT", { maximumSignificantDigits: 6 });
   }
+  // storico: con dz=1 le serie sono differenze dal punto precedente (link più corto)
+  if (D.h && D.h.dz) {
+    const somma = a => { let s = 0; return a.map(x => s += x); };
+    ["t", "val", "v"].forEach(k => { if (D.h[k]) D.h[k] = somma(D.h[k]); });
+    Object.keys(D.h.g || {}).forEach(k => D.h.g[k] = somma(D.h.g[k]));
+  }
   const H = D.h && D.h.t && D.h.t.length ? D.h : null;
+  const movFiltro = { d: true, p: true, t: true, g: true };   // depositi, prelievi, trasferimenti, linea guadagni
+  let movTutti = false;
+  const NOMI_MOV = { d: "Deposito", p: "Prelievo", t: "Cripto trasferite a Revolut X" };
   const WSCALE = [["1M", 30], ["3M", 91], ["6M", 183], ["1A", 365], ["Tutto", 0]];
   let wcoin = "tot", wscala = "Tutto", menuAltre = false;
   const giorno = th => { const d = new Date(th * 3600000);
@@ -408,8 +425,8 @@
   }
   function disegna(p) {
     const svg = $(p.id); if (!svg) return;
-    const W = Math.max(200, svg.clientWidth || 300), Hh = p.alto, pad = 8;
-    svg.setAttribute("viewBox", `0 0 ${W} ${Hh}`);
+    const W = Math.max(200, Math.round(svg.getBoundingClientRect().width) || 300), Hh = p.alto, pad = 8;
+    svg.setAttribute("viewBox", `0 0 ${W} ${Hh}`); svg.setAttribute("preserveAspectRatio", "none");
     const span = Math.max(1, p.x1 - p.x0), X = t => (t - p.x0) / span * W;
     // valori nella finestra (più l'ultimo punto prima, che la linea attraversa)
     const i0 = indice(p.x0);
@@ -420,6 +437,12 @@
     if (hi - lo < 1e-9) { hi += 1; lo -= 1; }
     const Y = v => pad + (hi - v) / (hi - lo) * (Hh - 2 * pad);
     let h = "";
+    if (p.assiY) {                                    // tre righe di riferimento con l'importo
+      [lo, (lo + hi) / 2, hi].forEach((v, j) => {
+        h += `<line x1="0" x2="${W}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--bg)" stroke-width="1"/>` +
+             `<text x="2" y="${j === 2 ? Y(v) + 11 : Y(v) - 3}" font-size="10" fill="var(--hint)">${num(v, 0)} €</text>`;
+      });
+    }
     if (p.zero) h += `<line x1="0" x2="${W}" y1="${Y(0)}" y2="${Y(0)}" stroke="var(--hint)" stroke-width="1" stroke-dasharray="3 3"/>`;
     p.serie.forEach(s => {
       let d = "";
@@ -427,17 +450,19 @@
         const x = X(t).toFixed(1), y = Y(s.v[i]).toFixed(1);
         d += i === 0 ? `M${x},${y}` : (s.gradini ? `H${x}V${y}` : `L${x},${y}`);
       });
-      h += `<path d="${d}" fill="none" stroke="${s.col}" stroke-width="2" stroke-linejoin="round"/>`;
+      if (s.area) h += `<path d="${d}V${Hh}H${X(H.t[0]).toFixed(1)}Z" fill="${s.col}" opacity=".12"/>`;
+      h += `<path d="${d}" fill="none" stroke="${s.col}" stroke-width="2" stroke-linejoin="round"${s.tratt ? ' stroke-dasharray="5 3"' : ""}/>`;
     });
+    const anc = p.serie.find(s => s.ancora) || p.serie[0];
     p.marc.forEach(([t, e, k, sim]) => {
-      if (t < p.x0 || t > p.x1) return;
-      const s = p.serie[0], y = Y(s.v[indice(t)]), x = X(t);
+      if (t < p.x0 || t > p.x1 || !movFiltro[k]) return;
+      const s = anc, y = Y(s.v[indice(t)]), x = X(t);
       const col = k === "d" ? "var(--verde)" : k === "p" ? "var(--rosso)" : "var(--arancio)";
       const forma = k === "d" ? `${x},${y - 9} ${x - 5},${y - 2} ${x + 5},${y - 2}` : `${x},${y + 9} ${x - 5},${y + 2} ${x + 5},${y + 2}`;
       h += sim ? `<polygon points="${forma}" fill="var(--sec)" stroke="${col}" stroke-width="1.5"/>`
                : `<polygon points="${forma}" fill="${col}" stroke="var(--sec)" stroke-width="1.5"/>`;
     });
-    h += `<line class="croce" x1="-10" x2="-10" y1="0" y2="${Hh}" stroke="var(--hint)" stroke-width="1"/>`;
+    h += `<line class="croce" x1="0" x2="0" y1="0" y2="${Hh}" stroke="var(--hint)" stroke-width="1" visibility="hidden"/>`;
     svg.innerHTML = h;
     p.X = X; p.W = W;
   }
@@ -448,7 +473,7 @@
       const i = indice(t);
       $(info).innerHTML = testo(i);
       const c = svg.querySelector(".croce"); const x = p.X(H.t[i]).toFixed(1);
-      c.setAttribute("x1", x); c.setAttribute("x2", x);
+      c.setAttribute("x1", x); c.setAttribute("x2", x); c.setAttribute("visibility", "visible");
     };
     const muovi = ev => {
       const r = svg.getBoundingClientRect();
@@ -456,7 +481,7 @@
     };
     svg.addEventListener("pointerdown", muovi); svg.addEventListener("pointermove", muovi);
     svg.addEventListener("pointerleave", () => { $(info).innerHTML = testo(H.t.length - 1, true);
-      const c = svg.querySelector(".croce"); c.setAttribute("x1", -10); c.setAttribute("x2", -10); });
+      svg.querySelector(".croce").setAttribute("visibility", "hidden"); });
     $(info).innerHTML = testo(H.t.length - 1, true);
   }
   function bottoniScala() {
@@ -466,21 +491,42 @@
   const fonte = () => H.o ? `<div class="piccolo" style="margin-top:4px">dati: ${H.o}</div>` : "";
 
   function cardAndamento() {
-    if (!H) return `<div class="card"><div class="lab">Andamento</div><div class="piccolo" style="margin-top:4px">Lo storico arriva al prossimo giro del bot.</div></div>`;
-    const [x0, x1] = finestra();
+    if (!H) return `<div class="card"><div class="lab">Andamento del Wallet</div><div class="piccolo" style="margin-top:4px">Lo storico arriva al prossimo giro del bot.</div></div>`;
+    const [x0, x1] = finestra(), haT = (H.mv || []).some(m => m[2] === "t"), haSim = (H.mv || []).some(m => m[3]);
+    const chip = (k, seg, col, testo) => `<button class="chip${movFiltro[k] ? " on" : ""}" data-k="${k}" aria-pressed="${movFiltro[k]}"><span style="color:${col}">${seg}</span> ${testo}</button>`;
     return `<div class="card">
-      <div class="riga"><span class="lab">Andamento</span><span class="piccolo">${giorno(x0)} – ${giorno(x1)}</span></div>
-      <div class="piccolo" id="infoV" style="margin-top:4px;min-height:16px"></div>
-      <svg id="gV" class="wg" height="110" role="img" aria-label="Versato netto con depositi e prelievi"></svg>
-      <div class="piccolo" id="infoG" style="margin-top:6px;min-height:16px"></div>
-      <svg id="gG" class="wg" height="90" role="img" aria-label="Guadagni e perdite realizzati cumulati"></svg>
+      <div class="riga"><span class="lab">Andamento del Wallet</span><span class="piccolo">${giorno(x0)} – ${giorno(x1)}</span></div>
+      <div class="chips">${chip("d", "▲", "var(--verde)", "Depositi")}${chip("p", "▼", "var(--rosso)", "Prelievi")}${haT ? chip("t", "▼", "var(--arancio)", "Trasferimenti") : ""}${chip("g", "━", "var(--arancio)", "Guadagni")}</div>
+      <div class="piccolo" id="infoA" style="margin-top:6px;min-height:16px"></div>
+      <svg id="gA" class="wg" height="190" role="img" aria-label="Andamento complessivo del Wallet: valore, versato netto, guadagni realizzati, depositi e prelievi"></svg>
       <div class="assi"><span>${giorno(x0)}</span><span>${giorno(x1)}</span></div>
       ${bottoniScala()}
-      <div class="piccolo" style="margin-top:6px"><span style="color:var(--blu)">━</span> versato netto ·
-        <span style="color:var(--verde)">▲</span> deposito · <span style="color:var(--rosso)">▼</span> prelievo${(H.mv || []).some(m => m[2] === "t") ? ` · <span style="color:var(--arancio)">▼</span> cripto trasferite` : ""}${(H.mv || []).some(m => m[3]) ? ` · <span style="color:var(--verde)">△</span> simulato` : ""}<br>
-        <span style="color:var(--arancio)">━</span> guadagni/perdite realizzati, cumulati</div>
+      <div class="piccolo" style="margin-top:6px"><span style="color:var(--blu)">━</span> valore del Wallet (euro + cripto) ·
+        <span style="color:var(--hint)">┅</span> versato netto (depositi − prelievi)${movFiltro.g ? ` · <span style="color:var(--arancio)">━</span> guadagni/perdite realizzati, cumulati` : ""}${haSim ? ` · <span style="color:var(--verde)">△</span> simulato` : ""}</div>
       ${fonte()}
     </div>`;
+  }
+  function cardMovimenti() {
+    if (!H || !(H.mv || []).length) return "";
+    const [x0, x1] = finestra();
+    const nelPeriodo = H.mv.filter(m => m[0] >= x0 - 24 && m[0] <= x1 + 24);
+    const somma = k => nelPeriodo.filter(m => m[2] === k).reduce((s, m) => s + m[1], 0);
+    const dep = somma("d"), pre = -somma("p");
+    const lista = nelPeriodo.filter(m => movFiltro[m[2]]).sort((a, b) => b[0] - a[0]);
+    const mostra_ = movTutti ? lista : lista.slice(0, 8);
+    let h = `<div class="card">
+      <div class="riga"><span class="lab">Movimenti</span><span class="piccolo">${giorno(x0)} – ${giorno(x1)}</span></div>
+      <table class="tot"><tr><td>Versato</td><td>${eur(dep)}</td></tr><tr><td>Prelevato</td><td>${eur(pre)}</td></tr>
+        <tr><td><b>Versato netto</b></td><td><b>${segnoEur(dep - pre)}</b></td></tr></table>`;
+    if (!lista.length) h += `<div class="piccolo" style="margin-top:6px">Nessun movimento con questi filtri nel periodo.</div>`;
+    mostra_.forEach(([t, e, k, sim]) => {
+      const col = k === "d" ? "var(--verde)" : k === "p" ? "var(--rosso)" : "var(--arancio)";
+      h += `<div class="ord"><span class="pt" style="background:${col}"></span>
+        <span class="cosa">${NOMI_MOV[k]}${sim ? `<span class="tag">simulato</span>` : ""}<span class="gu">${giorno(t)}${k === "t" ? " · al costo di carico, restano tue" : ""}</span></span>
+        <span class="medio">${segnoEur(e)}</span></div>`;
+    });
+    if (lista.length > 8) h += `<button class="altri" id="bMov">${movTutti ? "Mostra meno" : `Mostra tutti (${lista.length})`}</button>`;
+    return h + `</div>`;
   }
   function cardGuadagniMoneta(c) {
     if (!H || !H.g || !H.g[c]) return `<div class="card"><div class="lab">Guadagni/perdite realizzati ${c}</div>
@@ -542,16 +588,15 @@
         <div class="grande">${eur(W.val || 0)}</div>
         <div class="piccolo">rispetto al portafoglio fermo <b style="color:${colSegno(diff)}">${segnoEur(diff)}</b>
           · guadagni incassati ${eur(W.plus || 0)}</div>
-      </div>` + cardAndamento() + `
+      </div>` + cardAndamento() + cardMovimenti() + `
       <div class="card">
-        <div class="riga"><span class="lab">Cassa</span><span class="medio">${eur(W.tot || 0)}</span></div>
+        <div class="riga"><span class="lab">Cassa del portafoglio ombra</span><span class="medio">${eur(W.tot || 0)}</span></div>
         <div class="barra" role="img" aria-label="Cassa impegnata e libera">
           <i style="width:${(qImp * 100).toFixed(1)}%;background:var(--arancio)"></i><i style="flex:1;background:var(--verde)"></i></div>
         <div class="riga piccolo"><span><span style="color:var(--arancio)">■</span> impegnata negli acquisti ${eur(W.imp || 0)}</span>
           <span><span style="color:var(--verde)">■</span> libera ${eur(lib)}</span></div>
         ${W.prop ? `<div class="piccolo" style="margin-top:6px">🛒 ${W.prop} scalini proposti aspettano la tua risposta nella chat</div>` : ""}
       </div>`;
-      for (const c of Object.keys(D.m)) h += cardMoneta(c, false);
     } else if (!D.m[wcoin]) {
       const c = wcoin, u = H.u && H.u[c];
       h += `<div class="card">
@@ -573,12 +618,15 @@
     $("vWallet").innerHTML = h;
     // grafici (dopo l'inserimento, per conoscere la larghezza)
     if (H && wcoin === "tot") {
-      const pV = pannello("gV", 110, [{ v: H.v, col: "var(--blu)", gradini: true }], H.mv);
-      const pG = pannello("gG", 90, [{ v: H.g.tot, col: "var(--arancio)" }], null, true);
-      disegna(pV); disegna(pG);
-      const testoV = (i, ult) => `${ult ? "oggi" : giorno(H.t[i])} · versato netto <b>${eur(H.v[i])}</b>`;
-      const testoG = (i, ult) => `${ult ? "oggi" : giorno(H.t[i])} · guadagni/perdite realizzati <b style="color:${colSegno(H.g.tot[i])}">${segnoEur(H.g.tot[i])}</b>`;
-      tocco(pV, "infoV", testoV); tocco(pG, "infoG", testoG);
+      const val = H.val || H.v, serie = [{ v: val, col: "var(--blu)", area: true },
+                                         { v: H.v, col: "var(--hint)", gradini: true, tratt: true, ancora: true }];
+      if (movFiltro.g) serie.push({ v: H.g.tot, col: "var(--arancio)" });
+      const pA = pannello("gA", 190, serie, H.mv, movFiltro.g);
+      pA.assiY = true; disegna(pA);
+      tocco(pA, "infoA", (i, ult) => `${ult ? "oggi" : giorno(H.t[i])} · valore <b>${eur(val[i])}</b> · versato <b>${eur(H.v[i])}</b>` +
+        (movFiltro.g ? ` · guadagni <b style="color:${colSegno(H.g.tot[i])}">${segnoEur(H.g.tot[i])}</b>` : ""));
+      [...$("vWallet").querySelectorAll(".chip")].forEach(b => b.onclick = () => { movFiltro[b.dataset.k] = !movFiltro[b.dataset.k]; wallet(); });
+      if ($("bMov")) $("bMov").onclick = () => { movTutti = !movTutti; wallet(); };
     } else if (H && H.g && H.g[wcoin]) {
       const pC = pannello("gC", 110, [{ v: H.g[wcoin], col: "var(--arancio)" }], null, true);
       disegna(pC);
