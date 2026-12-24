@@ -55,6 +55,10 @@
   .ord .pt { width: 8px; height: 8px; border-radius: 4px; flex: none; transform: translateY(-1px); }
   .ord .cosa { flex: 1; }
   .ord .dist { color: var(--hint); font-size: 13px; }
+  .ord .gu { display: block; font-size: 12px; color: var(--hint); margin-top: 1px; }
+  .vendi { flex: none; align-self: center; border: 0; border-radius: 9px; padding: 6px 10px; font: 600 13px inherit;
+           font-family: inherit; background: var(--verde); color: #fff; }
+  .vendi:disabled { background: transparent; color: var(--hint); border: 1px solid var(--hint); opacity: .6; }
   .tag { font-size: 11px; color: var(--hint); border: 1px solid var(--hint); border-radius: 8px; padding: 0 5px; margin-left: 4px; }
   #vWallet { display: none; }
   #vuoto { display: none; text-align: center; color: var(--hint); margin-top: 40px; }
@@ -321,18 +325,41 @@
         <div class="piccolo">${qta(m.q || 0)} ${c} · prezzo ${prz(m.p)}${carico}</div>
         <div style="margin-top:6px">`;
       if (!ord.length) h += `<div class="piccolo">nessun ordine aperto</div>`;
-      for (const [lato, pr, e, tipo] of ord) {
+      ord.forEach(([lato, pr, e, tipo, pa, q, cex], i) => {
         const acq = lato === "B", d = pr / m.p - 1;
-        const tag = tipo === "m" ? `<span class="tag">✋ tuo</span>` : tipo === "p" ? `<span class="tag">📈 proporz.</span>` : "";
+        let tag = tipo === "m" ? `<span class="tag">✋ tuo</span>` : tipo === "p" ? `<span class="tag">📈 proporz.</span>` : "";
+        let extra = "", bott = "";
+        if (!acq && pa && q) {
+          if (cex) tag += `<span class="tag">da CEX.IO</span>`;
+          const ora = q * (m.p * (1 - (m.sp || 0)) - pa), obiettivo = q * (pr - pa);
+          const col = x => x > 0 ? "var(--verde)" : "var(--rosso)";
+          const segno = x => (x >= 0 ? "+" : "−") + eur(Math.abs(x));
+          extra = `<span class="gu">se vendi ora <b style="color:${col(ora)}">${segno(ora)}</b> · al prezzo dell'ordine <b style="color:${col(obiettivo)}">${segno(obiettivo)}</b></span>`;
+          bott = `<button class="vendi" data-c="${c}" data-i="${i}" ${ora > 0 ? "" : "disabled"}>Vendi ora</button>`;
+        }
         h += `<div class="ord"><span class="pt" style="background:${acq ? "var(--verde)" : "var(--rosso)"}"></span>
-          <span class="cosa">${acq ? "compra" : "vende"} ${eur(e)} a ${prz(pr)}${tag}</span><span class="dist">${pc(d)}</span></div>`;
-      }
+          <span class="cosa">${acq ? "compra" : "vende"} ${eur(e)} a ${prz(pr)}${tag}${extra}</span><span class="dist">${pc(d)}</span>${bott}</div>`;
+      });
       h += `</div></div>`;
     }
     h += `<div class="nota">Dati dell'ultimo giro del bot (${hh}). Per aggiornarli scrivi <b>ordine</b> al bot.<br>
       Tocca una moneta per fare un nuovo ordine. <b>Simulazione: nessun ordine reale.</b></div>`;
     $("vWallet").innerHTML = h;
-    [...$("vWallet").querySelectorAll("[data-c]")].forEach(el => el.onclick = () => { coin = el.dataset.c; mostra("o"); imposta(); });
+    [...$("vWallet").querySelectorAll(".card[data-c]")].forEach(el => el.onclick = () => { coin = el.dataset.c; mostra("o"); imposta(); });
+    [...$("vWallet").querySelectorAll(".vendi")].forEach(b => b.onclick = ev => { ev.stopPropagation(); vendiOra(b.dataset.c, +b.dataset.i); });
+  }
+
+  function vendiOra(c, i) {
+    const m = D.m[c], [, pr, , , pa, q] = m.o[i];
+    const px = m.p * (1 - (m.sp || 0)), g = q * (px - pa);
+    const testo = `Vendere subito ${qta(q)} ${c} a circa ${prz(px)}?\nGuadagno circa ${eur(g)}.\n` +
+                  `L'ordine di vendita a ${prz(pr)} verrà annullato.\nIl bot vende al suo prossimo giro, solo se è ancora in guadagno.`;
+    const dati = JSON.stringify({ v: 1, a: "vendi", c: c, q: q, pa: pa, t: D.t });
+    if (tg && tg.showConfirm && tg.initData !== undefined) {
+      tg.showConfirm(testo, ok => { if (ok) tg.sendData(dati); });
+    } else if (confirm(testo)) {
+      alert("Apri la pagina da Telegram per vendere.\n" + dati);
+    }
   }
 
   function mostra(v) {
