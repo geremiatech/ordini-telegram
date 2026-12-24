@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="referrer" content="no-referrer">
+<title>Nuovo ordine</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  :root {
+    --bg: var(--tg-theme-bg-color, #ffffff);
+    --tx: var(--tg-theme-text-color, #1b1b1b);
+    --hint: var(--tg-theme-hint-color, #8a8a8a);
+    --sec: var(--tg-theme-secondary-bg-color, #f1f2f5);
+    --acc: var(--tg-theme-button-color, #257de0);
+    --acctx: var(--tg-theme-button-text-color, #ffffff);
+    --blu: #257de0; --verde: #008a17; --arancio: #f47230; --rosso: #ec4647;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 14px 16px 96px; background: var(--bg); color: var(--tx);
+         font: 15px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  .monete { display: flex; gap: 6px; margin-bottom: 12px; }
+  .monete button { flex: 1; padding: 9px 0; border: 0; border-radius: 10px; background: var(--sec);
+                   color: var(--tx); font: 600 14px inherit; font-family: inherit; }
+  .monete button.on { background: var(--acc); color: var(--acctx); }
+  .card { background: var(--sec); border-radius: 14px; padding: 12px 14px; margin-bottom: 12px; }
+  .lab { font-size: 13px; color: var(--hint); }
+  .riga { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  .grande { font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .medio { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .piccolo { font-size: 12px; color: var(--hint); font-variant-numeric: tabular-nums; }
+  input[type=range] { width: 100%; height: 32px; margin: 8px 0 0; accent-color: var(--acc); }
+  .scorciatoie { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+  .scorciatoie button { border: 1px solid var(--hint); background: transparent; color: var(--tx);
+                        border-radius: 16px; padding: 4px 10px; font: 13px inherit; font-family: inherit; }
+  svg { width: 100%; height: 130px; display: block; margin-top: 6px; }
+  .avviso { color: var(--rosso); font-size: 13px; margin-top: 6px; }
+  .nota { font-size: 12px; color: var(--hint); text-align: center; margin-top: 4px; }
+  #invia { display: none; width: 100%; padding: 13px; border: 0; border-radius: 12px; background: var(--acc);
+           color: var(--acctx); font: 600 15px inherit; font-family: inherit; margin-top: 8px; }
+  #vuoto { display: none; text-align: center; color: var(--hint); margin-top: 40px; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="monete" id="monete"></div>
+
+  <div class="card">
+    <div class="riga"><span class="medio" id="titolo"></span><span class="piccolo" id="eta"></span></div>
+    <svg id="grafico" viewBox="0 0 320 130" preserveAspectRatio="none" role="img" aria-label="Prezzo degli ultimi 7 giorni"></svg>
+    <div class="piccolo">ultimi 7 giorni · <span style="color:var(--arancio)">━</span> il tuo prezzo · <span style="color:var(--verde)">┅</span> acquisti già approvati</div>
+  </div>
+
+  <div class="card">
+    <div class="lab">Prezzo di acquisto</div>
+    <div class="riga"><span class="grande" id="prezzo"></span><span class="medio" id="distanza"></span></div>
+    <input type="range" id="sPrezzo" min="0" max="300" step="1" aria-label="Prezzo di acquisto">
+    <div class="riga piccolo"><span>−30%</span><span>prezzo attuale</span></div>
+  </div>
+
+  <div class="card">
+    <div class="lab">Importo</div>
+    <div class="riga"><span class="grande" id="importo"></span><span class="piccolo" id="quantita"></span></div>
+    <input type="range" id="sImporto" aria-label="Importo in euro">
+    <div class="scorciatoie">
+      <button id="bCost">costante</button><button id="bProp">📈 proporzionale</button>
+    </div>
+    <div class="piccolo" style="margin-top:8px" id="cassa"></div>
+    <div class="avviso" id="avviso"></div>
+  </div>
+
+  <button id="invia">Invia ordine</button>
+  <div class="nota">L'ordine resta in attesa e si esegue da solo se il prezzo scende fin lì.<br>Il bot lo registra al suo prossimo giro. <b>Simulazione: nessun ordine reale.</b></div>
+</div>
+<div id="vuoto">Apri questa pagina dal pulsante <b>🛒 Nuovo ordine</b> nella chat del bot.</div>
+
+<script>
+(function () {
+  const tg = window.Telegram && window.Telegram.WebApp;
+  if (tg) { tg.ready(); tg.expand(); }
+
+  // I dati arrivano dal bot nella parte del link dopo "#" (non viene inviata al server).
+  function leggiDati() {
+    const pezzi = (location.hash.slice(1) + "&" + location.search.slice(1)).split("&");
+    const p = pezzi.find(x => x.startsWith("d="));
+    if (!p) return null;
+    try {
+      let b = decodeURIComponent(p.slice(2)).replace(/-/g, "+").replace(/_/g, "/");
+      while (b.length % 4) b += "=";
+      return JSON.parse(atob(b));
+    } catch (e) { return null; }
+  }
+  const D = leggiDati();
+  if (!D || !D.m || !Object.keys(D.m).length) {
+    document.getElementById("app").style.display = "none";
+    document.getElementById("vuoto").style.display = "block";
+    return;
+  }
+
+  const $ = id => document.getElementById(id);
+  const dec = p => p >= 1000 ? 0 : p >= 1 ? 2 : p >= 0.01 ? 4 : -Math.floor(Math.log10(p)) + 3;
+  // formato italiano con il punto delle migliaia anche sotto i 10.000 (Intl lo omette)
+  const num = (x, d) => {
+    const [i, f] = Math.abs(x).toFixed(d).split(".");
+    return (x < 0 ? "−" : "") + i.replace(/\B(?=(\d{3})+(?!\d))/g, ".") + (f ? "," + f : "");
+  };
+  const eur = x => num(x, 2) + " €";
+  const prz = p => num(p, dec(p)) + " €";
+  const arrot = (p, d) => Math.round(p * 10 ** d) / 10 ** d;
+
+  const monete = Object.keys(D.m);
+  let coin = monete[0];
+  const minEur = Math.max(1, D.min || 1);
+
+  // età dei dati
+  const minuti = Math.round((Date.now() / 1000 - D.t) / 60);
+  $("eta").textContent = minuti < 60 ? `prezzi di ${minuti} min fa` : `prezzi di ${Math.round(minuti / 60)} h fa`;
+  if (minuti > 120) $("eta").style.color = "var(--rosso)";
+
+  monete.forEach(c => {
+    const b = document.createElement("button");
+    b.textContent = c; b.onclick = () => { coin = c; imposta(); };
+    $("monete").appendChild(b);
+  });
+
+  function cfgImporto() {
+    const m = D.m[coin];
+    const max = Math.max(minEur, Math.min(D.lib, Math.max(3 * (m.tr || 10), 30)));
+    const step = 0.01;
+    return { max, step };
+  }
+
+  function imposta() {
+    [...$("monete").children].forEach(b => b.classList.toggle("on", b.textContent === coin));
+    const m = D.m[coin];
+    $("titolo").textContent = `${coin} · ora ${prz(m.p)}`;
+    $("sPrezzo").value = 270;                          // −3% di partenza (a destra = prezzo attuale)
+    const { max, step } = cfgImporto();
+    const s = $("sImporto");
+    s.min = minEur; s.max = max; s.step = step;
+    s.value = Math.min(max, Math.max(minEur, m.tr || minEur));
+    $("bCost").textContent = `costante ${eur(m.tr || minEur)}`;
+    aggiorna();
+  }
+
+  function stato() {
+    const m = D.m[coin];
+    const dist = (300 - $("sPrezzo").value) / 1000;       // 0 … 0,30
+    const p = arrot(m.p * (1 - dist), dec(m.p) + 1);
+    const e = Number($("sImporto").value);
+    return { m, dist, p, e };
+  }
+
+  function aggiorna() {
+    const { m, dist, p, e } = stato();
+    $("prezzo").textContent = prz(p);
+    $("distanza").textContent = dist === 0 ? "al prezzo attuale" : "−" + num(dist * 100, 1) + "%";
+    $("importo").textContent = eur(e);
+    const q = e / p;
+    $("quantita").textContent = "≈ " + q.toLocaleString("it-IT", { maximumSignificantDigits: 5 }) + " " + coin;
+    const fatt = Math.min(D.x || 3, 1 + (D.k || 10) * dist);
+    $("bProp").textContent = `📈 proporz. ${eur((m.tr || minEur) * fatt)} (×${num(fatt, 2)})`;
+    $("cassa").textContent = `Cassa libera ${eur(D.lib)} → dopo l'ordine ${eur(D.lib - e)}`;
+    $("avviso").textContent = D.lib < minEur ? "Cassa libera esaurita: non puoi aggiungere acquisti." :
+      dist === 0 ? "Al prezzo attuale l'acquisto avviene subito al prossimo giro del bot." : "";
+    disegna(p);
+    const testo = `Compra ${eur(e)} di ${coin} a ${prz(p)}`;
+    if (tg && tg.MainButton) {
+      tg.MainButton.setParams({ text: testo, is_visible: D.lib >= minEur, is_active: D.lib >= minEur });
+    } else {
+      $("invia").style.display = "block"; $("invia").textContent = testo;
+    }
+  }
+
+  function disegna(sel) {
+    const m = D.m[coin], W = 320, H = 130, pad = 6;
+    const serie = (m.s || []).map(v => v * m.p / 1000);
+    const livelli = (m.a || []).filter(a => a > 0);
+    const tutti = serie.concat([sel, m.p], livelli);
+    let lo = Math.min(...tutti), hi = Math.max(...tutti);
+    const marg = (hi - lo) * 0.06 || hi * 0.01; lo -= marg; hi += marg;
+    const Y = v => pad + (H - 2 * pad) * (1 - (v - lo) / (hi - lo));
+    let h = "";
+    livelli.forEach(a => h += `<line x1="0" x2="${W}" y1="${Y(a)}" y2="${Y(a)}" stroke="var(--verde)" stroke-width="1" stroke-dasharray="4 3"/>`);
+    if (serie.length > 1) {
+      const pts = serie.map((v, i) => `${(i / (serie.length - 1) * W).toFixed(1)},${Y(v).toFixed(1)}`).join(" ");
+      h += `<polyline points="${pts}" fill="none" stroke="var(--blu)" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`;
+    }
+    h += `<line x1="0" x2="${W}" y1="${Y(sel)}" y2="${Y(sel)}" stroke="var(--arancio)" stroke-width="2" vector-effect="non-scaling-stroke"/>`;
+    $("grafico").innerHTML = h;
+  }
+
+  function invia() {
+    const { p, e } = stato();
+    if (D.lib < minEur) return;
+    const dati = JSON.stringify({ v: 1, c: coin, p: p, e: e, t: D.t });
+    if (tg && tg.sendData && tg.initData !== undefined) {
+      try { tg.HapticFeedback && tg.HapticFeedback.notificationOccurred("success"); } catch (x) {}
+      tg.sendData(dati);                              // chiude la pagina e manda l'ordine al bot
+    } else {
+      alert("Apri la pagina da Telegram per inviare l'ordine.\n" + dati);
+    }
+  }
+
+  $("sPrezzo").addEventListener("input", aggiorna);
+  $("sImporto").addEventListener("input", aggiorna);
+  $("bCost").onclick = () => { $("sImporto").value = D.m[coin].tr || minEur; aggiorna(); };
+  $("bProp").onclick = () => {
+    const { m, dist } = stato();
+    $("sImporto").value = (m.tr || minEur) * Math.min(D.x || 3, 1 + (D.k || 10) * dist); aggiorna();
+  };
+  $("invia").onclick = invia;
+  if (tg && tg.MainButton) tg.MainButton.onClick(invia);
+  imposta();
+})();
+</script>
+</body>
+</html>
