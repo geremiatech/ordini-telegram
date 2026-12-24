@@ -52,6 +52,9 @@
   .giro button { border: 1px solid var(--hint); background: transparent; color: var(--tx); border-radius: 9px;
                  padding: 6px 12px; font: 600 13px inherit; font-family: inherit; }
   .giro button:disabled { opacity: .5; }
+  .toast { position: fixed; left: 12px; right: 12px; bottom: 14px; z-index: 9; display: none; padding: 12px 14px;
+           border-radius: 12px; background: var(--tx); color: var(--bg); font-size: 14px; line-height: 1.35;
+           box-shadow: 0 4px 16px rgba(0,0,0,.25); }
   .barra { height: 8px; border-radius: 4px; background: var(--bg); overflow: hidden; margin: 8px 0 4px; display: flex; gap: 2px; }
   .barra i { display: block; height: 100%; }
   .ord { display: flex; align-items: baseline; gap: 8px; padding: 7px 0; border-top: 1px solid var(--bg);
@@ -108,6 +111,7 @@
   <div class="nota">L'ordine resta in attesa e si esegue da solo se il prezzo scende fin lì.<br><span id="notaGiro">Il bot lo registra al suo prossimo giro.</span> <b>Simulazione: nessun ordine reale.</b></div>
   </div>
 </div>
+<div class="toast" id="toast" role="status"></div>
 <div id="vuoto">Apri questa pagina dai pulsanti <b>🛒 Nuovo ordine</b> o <b>👛 Wallet</b> nella chat del bot.</div>
 
 <script>
@@ -279,21 +283,19 @@
 
   // ---------------------------------------------------------------- giro del bot subito
   // La chiave (solo "avvia giro", limitata al repository del bot) arriva nel link dopo "#", come gli altri dati.
-  let giroInCorso = false;
-  async function avviaGiro() {
-    if (!D.g || !D.r || giroInCorso) return false;
-    giroInCorso = true;
+  async function avviaGiro(extra) {
+    if (!D.g || !D.r) return false;
     const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 8000);
     try {
       const r = await fetch(`https://api.github.com/repos/${D.r}/actions/workflows/osservatore.yml/dispatches`, {
         method: "POST", signal: ctl.signal,
         headers: { "Authorization": "Bearer " + D.g, "Accept": "application/vnd.github+json",
                    "X-GitHub-Api-Version": "2022-11-28" },
-        body: JSON.stringify({ ref: "main", inputs: { pagina: "true" } })
+        body: JSON.stringify({ ref: "main", inputs: Object.assign({ pagina: "true" }, extra || {}) })
       });
       return r.status === 204;
     } catch (x) { return false; }
-    finally { clearTimeout(timer); giroInCorso = false; }
+    finally { clearTimeout(timer); }
   }
   if (D.g && D.r) {
     $("giro").style.display = "flex";
@@ -308,23 +310,48 @@
       try { tg && tg.HapticFeedback && tg.HapticFeedback.notificationOccurred(ok ? "success" : "error"); } catch (x) {}
     };
   }
-  // manda il messaggio al bot; prima fa partire il giro, così viene eseguito subito
-  async function mandaAlBot(dati) {
-    await avviaGiro();
-    tg.sendData(dati);                                // chiude la pagina
+  let tToast;
+  function avviso(testo, ok) {
+    const el = $("toast");
+    el.textContent = testo; el.style.display = "block"; el.style.background = ok ? "" : "var(--rosso)";
+    clearTimeout(tToast); tToast = setTimeout(() => el.style.display = "none", 6000);
+    try { tg && tg.HapticFeedback && tg.HapticFeedback.notificationOccurred(ok ? "success" : "error"); } catch (x) {}
+  }
+  const nuovoId = () => Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10);
+
+  // Manda l'ordine al bot. Prima strada: tramite GitHub con la firma di Telegram (la pagina resta aperta e
+  // il giro parte subito). Se non riesce: il metodo di Telegram, che chiude la pagina.
+  let inInvio = false;
+  async function mandaAlBot(obj, fatto) {
+    if (inInvio) return;
+    inInvio = true;
+    obj.id = nuovoId();
+    const dati = JSON.stringify(obj);
+    try {
+      if (D.g && D.r && tg && tg.initData && await avviaGiro({ ordine: dati, firma: tg.initData })) { fatto(); return; }
+      if (tg && tg.sendData && tg.initData !== undefined) tg.sendData(dati);   // chiude la pagina
+      else alert("Apri la pagina da Telegram per inviare l'ordine.\n" + dati);
+    } finally {
+      inInvio = false;
+      if (tg && tg.MainButton) tg.MainButton.hideProgress();
+    }
   }
 
   function invia() {
     const { p, e } = stato();
-    if (D.lib < minEur) return;
-    const dati = JSON.stringify({ v: 1, c: coin, p: p, e: e, t: D.t });
-    if (tg && tg.sendData && tg.initData !== undefined) {
-      try { tg.HapticFeedback && tg.HapticFeedback.notificationOccurred("success"); } catch (x) {}
-      if (tg.MainButton) tg.MainButton.showProgress();
-      mandaAlBot(dati);                               // chiude la pagina e manda l'ordine al bot
-    } else {
-      alert("Apri la pagina da Telegram per inviare l'ordine.\n" + dati);
-    }
+    if (D.lib < minEur || inInvio) return;
+    if (tg && tg.MainButton) tg.MainButton.showProgress();
+    const c = coin;
+    mandaAlBot({ v: 1, c: c, p: p, e: e, t: D.t }, () => {
+      // l'ordine è partito: lo mostro subito nella pagina (il bot lo conferma in chat al giro)
+      D.lib = Math.max(0, D.lib - e);
+      D.m[c].a = (D.m[c].a || []).concat([p]);
+      const r = ["B", p, e, "m"]; r.inviato = true;
+      D.m[c].o.push(r); D.m[c].o.sort((x, y) => y[1] - x[1]);
+      if (D.w) D.w.imp = (D.w.imp || 0) + e;
+      imposta(); aggiorna();
+      avviso(`✓ Ordine inviato: compra ${eur(e)} di ${c} a ${prz(p)}. Conferma in chat tra 1–2 minuti.`, true);
+    });
   }
 
   $("sPrezzo").addEventListener("input", aggiorna);
@@ -371,7 +398,7 @@
       if (!ord.length) h += `<div class="piccolo">nessun ordine aperto</div>`;
       ord.forEach(([lato, pr, e, tipo, pa, q, cex], i) => {
         const acq = lato === "B", d = pr / m.p - 1;
-        let tag = tipo === "m" ? `<span class="tag">✋ tuo</span>` : tipo === "p" ? `<span class="tag">📈 proporz.</span>` : "";
+        let tag = ord[i].inviato ? `<span class="tag">⏳ inviato</span>` : tipo === "m" ? `<span class="tag">✋ tuo</span>` : tipo === "p" ? `<span class="tag">📈 proporz.</span>` : "";
         let extra = "", bott = "";
         if (!acq && pa && q) {
           if (cex) tag += `<span class="tag">da CEX.IO</span>`;
@@ -379,14 +406,14 @@
           const col = x => x > 0 ? "var(--verde)" : "var(--rosso)";
           const segno = x => (x >= 0 ? "+" : "−") + eur(Math.abs(x));
           extra = `<span class="gu">se vendi ora <b style="color:${col(ora)}">${segno(ora)}</b> · al prezzo dell'ordine <b style="color:${col(obiettivo)}">${segno(obiettivo)}</b></span>`;
-          bott = `<button class="vendi" data-c="${c}" data-i="${i}" ${ora > 0 ? "" : "disabled"}>Vendi ora</button>`;
+          bott = `<button class="vendi" data-c="${c}" data-i="${i}" ${ora > 0 && !ord[i].inviato ? "" : "disabled"}>${ord[i].inviato ? "Inviata" : "Vendi ora"}</button>`;
         }
         h += `<div class="ord"><span class="pt" style="background:${acq ? "var(--verde)" : "var(--rosso)"}"></span>
           <span class="cosa">${acq ? "compra" : "vende"} ${eur(e)} a ${prz(pr)}${tag}${extra}</span><span class="dist">${pc(d)}</span>${bott}</div>`;
       });
       h += `</div></div>`;
     }
-    h += `<div class="nota">Dati dell'ultimo giro del bot (${hh}). Per aggiornarli scrivi <b>ordine</b> al bot.<br>
+    h += `<div class="nota">Dati dell'ultimo giro del bot (${hh}). ${D.g ? "Per aggiornarli tocca <b>🔄 Aggiorna</b>." : "Per aggiornarli scrivi <b>ordine</b> al bot."}<br>
       Tocca una moneta per fare un nuovo ordine. <b>Simulazione: nessun ordine reale.</b></div>`;
     $("vWallet").innerHTML = h;
     [...$("vWallet").querySelectorAll(".card[data-c]")].forEach(el => el.onclick = () => { coin = el.dataset.c; mostra("o"); imposta(); });
@@ -398,11 +425,15 @@
     const px = m.p * (1 - (m.sp || 0)), g = q * (px - pa);
     const testo = `Vendere subito ${qta(q)} ${c} a circa ${prz(px)}?\nGuadagno circa ${eur(g)}.\n` +
                   `L'ordine di vendita a ${prz(pr)} verrà annullato.\nIl bot vende ${D.g ? "entro 1–2 minuti" : "al suo prossimo giro"}, solo se è ancora in guadagno.`;
-    const dati = JSON.stringify({ v: 1, a: "vendi", c: c, q: q, pa: pa, t: D.t });
+    const obj = { v: 1, a: "vendi", c: c, q: q, pa: pa, t: D.t };
+    const fatto = () => {
+      m.o[i].inviato = true; wallet();
+      avviso(`✓ Vendita inviata: ${qta(q)} ${c}. Conferma in chat tra 1–2 minuti.`, true);
+    };
     if (tg && tg.showConfirm && tg.initData !== undefined) {
-      tg.showConfirm(testo, ok => { if (ok) mandaAlBot(dati); });
+      tg.showConfirm(testo, ok => { if (ok) mandaAlBot(obj, fatto); });
     } else if (confirm(testo)) {
-      alert("Apri la pagina da Telegram per vendere.\n" + dati);
+      mandaAlBot(obj, fatto);
     }
   }
 
@@ -420,7 +451,7 @@
     window.scrollTo(0, 0);
   }
   [...$("schede").children].forEach(b => b.onclick = () => mostra(b.dataset.v));
-  if (D.g && D.r) $("notaGiro").textContent = "Il bot lo registra subito: conferma in chat tra 1–2 minuti.";
+  if (D.g && D.r) $("notaGiro").textContent = "La pagina resta aperta: il bot registra l'ordine subito e lo conferma in chat tra 1–2 minuti.";
   imposta();
   mostra(vista);
 })();
