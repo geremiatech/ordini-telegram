@@ -67,8 +67,12 @@
   .vendi { flex: none; align-self: center; border: 0; border-radius: 9px; padding: 6px 10px; font: 600 13px inherit;
            font-family: inherit; background: var(--verde); color: #fff; }
   .vendi:disabled { background: transparent; color: var(--hint); border: 1px solid var(--hint); opacity: .6; }
-  .filtro { flex-wrap: wrap; }
-  .filtro button { flex: 1 0 calc(20% - 6px); }
+  .filtro button { padding: 9px 0; font-size: 13px; }
+  .filtro .altre { flex: 1.4; }
+  .menuAltre { display: flex; gap: 6px; margin: -6px 0 12px; padding: 6px; background: var(--sec); border-radius: 12px; }
+  .menuAltre button { flex: 1; padding: 8px 0; border: 0; border-radius: 9px; background: var(--bg); color: var(--tx);
+                      font: 600 13px inherit; font-family: inherit; }
+  .menuAltre button.on { background: var(--acc); color: var(--acctx); }
   .wg { display: block; width: 100%; margin-top: 2px; touch-action: pan-y; }
   .nuovo { width: 100%; margin-top: 10px; padding: 9px; border: 0; border-radius: 10px; background: var(--acc);
            color: var(--acctx); font: 600 14px inherit; font-family: inherit; }
@@ -385,7 +389,7 @@
   }
   const H = D.h && D.h.t && D.h.t.length ? D.h : null;
   const WSCALE = [["1M", 30], ["3M", 91], ["6M", 183], ["1A", 365], ["Tutto", 0]];
-  let wcoin = "tot", wscala = "Tutto";
+  let wcoin = "tot", wscala = "Tutto", menuAltre = false;
   const giorno = th => { const d = new Date(th * 3600000);
     return String(d.getDate()).padStart(2, "0") + "/" + String(d.getMonth() + 1).padStart(2, "0") + "/" + String(d.getFullYear()).slice(2); };
 
@@ -523,8 +527,13 @@
     const hh = String(ore.getHours()).padStart(2, "0") + ":" + String(ore.getMinutes()).padStart(2, "0");
     // filtro: le monete possedute e poi quelle che compaiono solo nello storico (già vendute)
     const vendute = H && H.g ? Object.keys(H.g).filter(c => c !== "tot" && !D.m[c]) : [];
-    let h = `<div class="monete filtro" id="wfiltro">` + ["tot"].concat(Object.keys(D.m), vendute).map(c =>
-      `<button data-c="${c}" class="${c === wcoin ? "on" : ""}">${c === "tot" ? "Tutte" : c}</button>`).join("") + `</div>`;
+    // in riga Tutte e le monete possedute; le altre nel menu "Altre"
+    const altraScelta = vendute.includes(wcoin);
+    let h = `<div class="monete filtro" id="wfiltro">` + ["tot"].concat(Object.keys(D.m)).map(c =>
+      `<button data-c="${c}" class="${c === wcoin ? "on" : ""}">${c === "tot" ? "Tutte" : c}</button>`).join("") +
+      (vendute.length ? `<button data-c="altre" class="altre${altraScelta ? " on" : ""}" aria-expanded="${menuAltre}">${altraScelta ? wcoin : "Altre"} ${menuAltre ? "▴" : "▾"}</button>` : "") + `</div>`;
+    if (menuAltre && vendute.length)
+      h += `<div class="menuAltre" id="wAltre">` + vendute.map(c => `<button data-c="${c}" class="${c === wcoin ? "on" : ""}">${c}</button>`).join("") + `</div>`;
     if (wcoin === "tot") {
       const diff = (W.val || 0) - (W.fermo || 0), lib = Math.max(0, (W.tot || 0) - (W.imp || 0));
       const qImp = W.tot ? (W.imp || 0) / W.tot : 0;
@@ -575,7 +584,11 @@
       disegna(pC);
       tocco(pC, "infoC", (i, ult) => `${ult ? "oggi" : giorno(H.t[i])} · cumulati <b style="color:${colSegno(H.g[wcoin][i])}">${segnoEur(H.g[wcoin][i])}</b>`);
     }
-    [...$("wfiltro").children].forEach(b => b.onclick = () => { wcoin = b.dataset.c; wallet(); });
+    [...$("wfiltro").children].forEach(b => b.onclick = () => {
+      if (b.dataset.c === "altre") menuAltre = !menuAltre; else { wcoin = b.dataset.c; menuAltre = false; }
+      wallet();
+    });
+    if ($("wAltre")) [...$("wAltre").children].forEach(b => b.onclick = () => { wcoin = b.dataset.c; menuAltre = false; wallet(); });
     [...$("vWallet").querySelectorAll(".wsc")].forEach(b => b.onclick = () => { wscala = b.dataset.k; wallet(); });
     [...$("vWallet").querySelectorAll(".card[data-c]")].forEach(el => el.onclick = () => { if (wcoin === "tot") { wcoin = el.dataset.c; wallet(); window.scrollTo(0, 0); } });
     [...$("vWallet").querySelectorAll(".nuovo")].forEach(b => b.onclick = ev => { ev.stopPropagation(); coin = b.dataset.c; mostra("o"); imposta(); });
