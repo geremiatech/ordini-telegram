@@ -67,6 +67,8 @@
   .vendi { flex: none; align-self: center; border: 0; border-radius: 9px; padding: 6px 10px; font: 600 13px inherit;
            font-family: inherit; background: var(--verde); color: #fff; }
   .vendi:disabled { background: transparent; color: var(--hint); border: 1px solid var(--hint); opacity: .6; }
+  .filtro { flex-wrap: wrap; }
+  .filtro button { flex: 1 0 calc(20% - 6px); }
   .wg { display: block; width: 100%; margin-top: 2px; touch-action: pan-y; }
   .nuovo { width: 100%; margin-top: 10px; padding: 9px; border: 0; border-radius: 10px; background: var(--acc);
            color: var(--acctx); font: 600 14px inherit; font-family: inherit; }
@@ -519,7 +521,9 @@
   function wallet() {
     const W = D.w || {}, ore = new Date(D.t * 1000);
     const hh = String(ore.getHours()).padStart(2, "0") + ":" + String(ore.getMinutes()).padStart(2, "0");
-    let h = `<div class="monete" id="wfiltro">` + ["tot"].concat(Object.keys(D.m)).map(c =>
+    // filtro: le monete possedute e poi quelle che compaiono solo nello storico (già vendute)
+    const vendute = H && H.g ? Object.keys(H.g).filter(c => c !== "tot" && !D.m[c]) : [];
+    let h = `<div class="monete filtro" id="wfiltro">` + ["tot"].concat(Object.keys(D.m), vendute).map(c =>
       `<button data-c="${c}" class="${c === wcoin ? "on" : ""}">${c === "tot" ? "Tutte" : c}</button>`).join("") + `</div>`;
     if (wcoin === "tot") {
       const diff = (W.val || 0) - (W.fermo || 0), lib = Math.max(0, (W.tot || 0) - (W.imp || 0));
@@ -539,6 +543,13 @@
         ${W.prop ? `<div class="piccolo" style="margin-top:6px">🛒 ${W.prop} scalini proposti aspettano la tua risposta nella chat</div>` : ""}
       </div>`;
       for (const c of Object.keys(D.m)) h += cardMoneta(c, false);
+    } else if (!D.m[wcoin]) {
+      const c = wcoin, u = H.u && H.u[c];
+      h += `<div class="card">
+        <div class="lab">${c}</div>
+        <div class="medio" style="margin-top:2px">Non più posseduta</div>
+        <div class="piccolo">compare solo nello storico${u ? ` · ultimo movimento il ${giorno(u)}` : ""}</div>
+      </div>` + cardGuadagniMoneta(c);
     } else {
       const c = wcoin, m = D.m[c], val = (m.q || 0) * m.p;
       const ora = m.pm ? (m.q || 0) * (m.p * (1 - (m.sp || 0)) - m.pm) : 0;
