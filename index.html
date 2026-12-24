@@ -400,6 +400,14 @@
     const somma = a => { let s = 0; return a.map(x => s += x); };
     ["t", "val", "v"].forEach(k => { if (D.h[k]) D.h[k] = somma(D.h[k]); });
     Object.keys(D.h.g || {}).forEach(k => D.h.g[k] = somma(D.h.g[k]));
+    if (D.h.gi) {                                     // per moneta: un valore a fine mese -> su tutti i punti
+      const gi = somma(D.h.gi);
+      Object.keys(D.h.g).filter(k => k !== "tot").forEach(k => {
+        const m = D.h.g[k], pieno = []; let j = -1;
+        D.h.t.forEach((_, i) => { while (j + 1 < gi.length && gi[j + 1] <= i) j++; pieno.push(j >= 0 ? m[j] : 0); });
+        D.h.g[k] = pieno;
+      });
+    }
   }
   const H = D.h && D.h.t && D.h.t.length ? D.h : null;
   const movFiltro = { d: true, p: true, t: true, g: true };   // depositi, prelievi, trasferimenti, linea guadagni
@@ -491,7 +499,8 @@
   const fonte = () => H.o ? `<div class="piccolo" style="margin-top:4px">dati: ${H.o}</div>` : "";
 
   function cardAndamento() {
-    if (!H) return `<div class="card"><div class="lab">Andamento del Wallet</div><div class="piccolo" style="margin-top:4px">Lo storico arriva al prossimo giro del bot.</div></div>`;
+    if (!H) return `<div class="card"><div class="lab">Andamento del Wallet</div><div class="piccolo" style="margin-top:4px">${D.h && D.h.nh
+      ? "Per vedere lo storico apri il Wallet dal pulsante <b>👛 Wallet</b> della chat." : "Lo storico arriva al prossimo giro del bot."}</div></div>`;
     const [x0, x1] = finestra(), haT = (H.mv || []).some(m => m[2] === "t"), haSim = (H.mv || []).some(m => m[3]);
     const chip = (k, seg, col, testo) => `<button class="chip${movFiltro[k] ? " on" : ""}" data-k="${k}" aria-pressed="${movFiltro[k]}"><span style="color:${col}">${seg}</span> ${testo}</button>`;
     return `<div class="card">
@@ -530,7 +539,8 @@
   }
   function cardGuadagniMoneta(c) {
     if (!H || !H.g || !H.g[c]) return `<div class="card"><div class="lab">Guadagni/perdite realizzati ${c}</div>
-      <div class="piccolo" style="margin-top:4px">Nessuna vendita di ${c} nello storico.</div></div>`;
+      <div class="piccolo" style="margin-top:4px">${!H && D.h && D.h.nh ? "Per vedere lo storico apri il Wallet dal pulsante <b>👛 Wallet</b> della chat."
+        : `Nessuna vendita di ${c} nello storico.`}</div></div>`;
     const [x0, x1] = finestra(), ult = H.g[c][H.g[c].length - 1];
     return `<div class="card">
       <div class="riga"><span class="lab">Guadagni/perdite realizzati ${c}</span><span class="piccolo">${giorno(x0)} – ${giorno(x1)}</span></div>
