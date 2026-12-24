@@ -67,6 +67,9 @@
   .vendi { flex: none; align-self: center; border: 0; border-radius: 9px; padding: 6px 10px; font: 600 13px inherit;
            font-family: inherit; background: var(--verde); color: #fff; }
   .vendi:disabled { background: transparent; color: var(--hint); border: 1px solid var(--hint); opacity: .6; }
+  .wg { display: block; width: 100%; margin-top: 2px; touch-action: pan-y; }
+  .nuovo { width: 100%; margin-top: 10px; padding: 9px; border: 0; border-radius: 10px; background: var(--acc);
+           color: var(--acctx); font: 600 14px inherit; font-family: inherit; }
   .tag { font-size: 11px; color: var(--hint); border: 1px solid var(--hint); border-radius: 8px; padding: 0 5px; margin-left: 4px; }
   #vWallet { display: none; }
   #vuoto { display: none; text-align: center; color: var(--hint); margin-top: 40px; }
@@ -115,22 +118,26 @@
 <div id="vuoto">Apri questa pagina dai pulsanti <b>🛒 Nuovo ordine</b> o <b>👛 Wallet</b> nella chat del bot.</div>
 
 <script>
-(function () {
+(async function () {
   const tg = window.Telegram && window.Telegram.WebApp;
   if (tg) { tg.ready(); tg.expand(); }
 
   // I dati arrivano dal bot nella parte del link dopo "#" (non viene inviata al server).
-  function leggiDati() {
+  // z= : gli stessi dati compressi (deflate), per far stare nel link anche lo storico del Wallet.
+  async function leggiDati() {
     const pezzi = (location.hash.slice(1) + "&" + location.search.slice(1)).split("&");
-    const p = pezzi.find(x => x.startsWith("d="));
+    const p = pezzi.find(x => x.startsWith("d=") || x.startsWith("z="));
     if (!p) return null;
     try {
       let b = decodeURIComponent(p.slice(2)).replace(/-/g, "+").replace(/_/g, "/");
       while (b.length % 4) b += "=";
-      return JSON.parse(atob(b));
+      const byte = Uint8Array.from(atob(b), ch => ch.charCodeAt(0));
+      if (p[0] === "d") return JSON.parse(new TextDecoder().decode(byte));
+      const flusso = new Blob([byte]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+      return JSON.parse(await new Response(flusso).text());
     } catch (e) { return null; }
   }
-  const D = leggiDati();
+  const D = await leggiDati();
   let vista = /(^|[#&])v=w(&|$)/.test(location.hash) ? "w" : "o";
   if (!D || !D.m || !Object.keys(D.m).length) {
     document.getElementById("app").style.display = "none";
@@ -365,58 +372,202 @@
   if (tg && tg.MainButton) tg.MainButton.onClick(invia);
 
   // ---------------------------------------------------------------- Wallet
+  // In alto il filtro per moneta. "Tutte": valore, andamento (versato netto con depositi e prelievi,
+  // guadagni/perdite realizzati cumulati), cassa e monete. Una moneta: il suo valore, i suoi ordini e,
+  // sotto, i suoi guadagni/perdite realizzati cumulati.
   const pc = (x, d = 1) => (x >= 0 ? "+" : "−") + num(Math.abs(x) * 100, d) + "%";
+  const segnoEur = x => (x >= 0 ? "+" : "−") + eur(Math.abs(x));
+  const colSegno = x => x > 0 ? "var(--verde)" : x < 0 ? "var(--rosso)" : "var(--hint)";
   function qta(q) {
     return q >= 1000 ? num(q, 0) : q >= 1 ? num(q, 4).replace(/,?0+$/, "") : q.toLocaleString("it-IT", { maximumSignificantDigits: 6 });
   }
+  const H = D.h && D.h.t && D.h.t.length ? D.h : null;
+  const WSCALE = [["1M", 30], ["3M", 91], ["6M", 183], ["1A", 365], ["Tutto", 0]];
+  let wcoin = "tot", wscala = "Tutto";
+  const giorno = th => { const d = new Date(th * 3600000);
+    return String(d.getDate()).padStart(2, "0") + "/" + String(d.getMonth() + 1).padStart(2, "0") + "/" + String(d.getFullYear()).slice(2); };
+
+  // finestra di tempo [x0, x1] in ore dall'epoca
+  function finestra() {
+    const x1 = H.t[H.t.length - 1], g = WSCALE.find(s => s[0] === wscala)[1];
+    return [g ? Math.max(H.t[0], x1 - g * 24) : H.t[0], x1];
+  }
+  // indice dell'ultimo punto con t <= x (per i valori "a quella data")
+  const indice = x => { let i = 0; while (i + 1 < H.t.length && H.t[i + 1] <= x) i++; return i; };
+
+  // Un pannello: linee (a gradini) sugli stessi euro, linea dello zero se serve, marcatori dei movimenti.
+  function pannello(id, alto, serie, marc, zero) {
+    const [x0, x1] = finestra();
+    return { id, alto, serie, marc: marc || [], zero, x0, x1 };
+  }
+  function disegna(p) {
+    const svg = $(p.id); if (!svg) return;
+    const W = Math.max(200, svg.clientWidth || 300), Hh = p.alto, pad = 8;
+    svg.setAttribute("viewBox", `0 0 ${W} ${Hh}`);
+    const span = Math.max(1, p.x1 - p.x0), X = t => (t - p.x0) / span * W;
+    // valori nella finestra (più l'ultimo punto prima, che la linea attraversa)
+    const i0 = indice(p.x0);
+    let lo = Infinity, hi = -Infinity;
+    p.serie.forEach(s => s.v.forEach((v, i) => { if (i >= i0) { lo = Math.min(lo, v); hi = Math.max(hi, v); } }));
+    if (p.zero) { lo = Math.min(lo, 0); hi = Math.max(hi, 0); }
+    if (!isFinite(lo)) { lo = 0; hi = 1; }
+    if (hi - lo < 1e-9) { hi += 1; lo -= 1; }
+    const Y = v => pad + (hi - v) / (hi - lo) * (Hh - 2 * pad);
+    let h = "";
+    if (p.zero) h += `<line x1="0" x2="${W}" y1="${Y(0)}" y2="${Y(0)}" stroke="var(--hint)" stroke-width="1" stroke-dasharray="3 3"/>`;
+    p.serie.forEach(s => {
+      let d = "";
+      H.t.forEach((t, i) => {
+        const x = X(t).toFixed(1), y = Y(s.v[i]).toFixed(1);
+        d += i === 0 ? `M${x},${y}` : (s.gradini ? `H${x}V${y}` : `L${x},${y}`);
+      });
+      h += `<path d="${d}" fill="none" stroke="${s.col}" stroke-width="2" stroke-linejoin="round"/>`;
+    });
+    p.marc.forEach(([t, e, k, sim]) => {
+      if (t < p.x0 || t > p.x1) return;
+      const s = p.serie[0], y = Y(s.v[indice(t)]), x = X(t);
+      const col = k === "d" ? "var(--verde)" : k === "p" ? "var(--rosso)" : "var(--arancio)";
+      const forma = k === "d" ? `${x},${y - 9} ${x - 5},${y - 2} ${x + 5},${y - 2}` : `${x},${y + 9} ${x - 5},${y + 2} ${x + 5},${y + 2}`;
+      h += sim ? `<polygon points="${forma}" fill="var(--sec)" stroke="${col}" stroke-width="1.5"/>`
+               : `<polygon points="${forma}" fill="${col}" stroke="var(--sec)" stroke-width="1.5"/>`;
+    });
+    h += `<line class="croce" x1="-10" x2="-10" y1="0" y2="${Hh}" stroke="var(--hint)" stroke-width="1"/>`;
+    svg.innerHTML = h;
+    p.X = X; p.W = W;
+  }
+  // tocco/passaggio sul grafico: mostra i valori a quella data
+  function tocco(p, info, testo) {
+    const svg = $(p.id); if (!svg) return;
+    const mostraIn = t => {
+      const i = indice(t);
+      $(info).innerHTML = testo(i);
+      const c = svg.querySelector(".croce"); const x = p.X(H.t[i]).toFixed(1);
+      c.setAttribute("x1", x); c.setAttribute("x2", x);
+    };
+    const muovi = ev => {
+      const r = svg.getBoundingClientRect();
+      mostraIn(p.x0 + (ev.clientX - r.left) / r.width * (p.x1 - p.x0));
+    };
+    svg.addEventListener("pointerdown", muovi); svg.addEventListener("pointermove", muovi);
+    svg.addEventListener("pointerleave", () => { $(info).innerHTML = testo(H.t.length - 1, true);
+      const c = svg.querySelector(".croce"); c.setAttribute("x1", -10); c.setAttribute("x2", -10); });
+    $(info).innerHTML = testo(H.t.length - 1, true);
+  }
+  function bottoniScala() {
+    return `<div class="scale" style="margin-top:6px">` + WSCALE.map(([k]) =>
+      `<button class="wsc${k === wscala ? " on" : ""}" data-k="${k}">${k}</button>`).join("") + `</div>`;
+  }
+  const fonte = () => H.o ? `<div class="piccolo" style="margin-top:4px">dati: ${H.o}</div>` : "";
+
+  function cardAndamento() {
+    if (!H) return `<div class="card"><div class="lab">Andamento</div><div class="piccolo" style="margin-top:4px">Lo storico arriva al prossimo giro del bot.</div></div>`;
+    const [x0, x1] = finestra();
+    return `<div class="card">
+      <div class="riga"><span class="lab">Andamento</span><span class="piccolo">${giorno(x0)} – ${giorno(x1)}</span></div>
+      <div class="piccolo" id="infoV" style="margin-top:4px;min-height:16px"></div>
+      <svg id="gV" class="wg" height="110" role="img" aria-label="Versato netto con depositi e prelievi"></svg>
+      <div class="piccolo" id="infoG" style="margin-top:6px;min-height:16px"></div>
+      <svg id="gG" class="wg" height="90" role="img" aria-label="Guadagni e perdite realizzati cumulati"></svg>
+      <div class="assi"><span>${giorno(x0)}</span><span>${giorno(x1)}</span></div>
+      ${bottoniScala()}
+      <div class="piccolo" style="margin-top:6px"><span style="color:var(--blu)">━</span> versato netto ·
+        <span style="color:var(--verde)">▲</span> deposito · <span style="color:var(--rosso)">▼</span> prelievo${(H.mv || []).some(m => m[2] === "t") ? ` · <span style="color:var(--arancio)">▼</span> cripto trasferite` : ""}${(H.mv || []).some(m => m[3]) ? ` · <span style="color:var(--verde)">△</span> simulato` : ""}<br>
+        <span style="color:var(--arancio)">━</span> guadagni/perdite realizzati, cumulati</div>
+      ${fonte()}
+    </div>`;
+  }
+  function cardGuadagniMoneta(c) {
+    if (!H || !H.g || !H.g[c]) return `<div class="card"><div class="lab">Guadagni/perdite realizzati ${c}</div>
+      <div class="piccolo" style="margin-top:4px">Nessuna vendita di ${c} nello storico.</div></div>`;
+    const [x0, x1] = finestra(), ult = H.g[c][H.g[c].length - 1];
+    return `<div class="card">
+      <div class="riga"><span class="lab">Guadagni/perdite realizzati ${c}</span><span class="piccolo">${giorno(x0)} – ${giorno(x1)}</span></div>
+      <div class="grande" style="color:${colSegno(ult)}">${segnoEur(ult)}</div>
+      <div class="piccolo" id="infoC" style="min-height:16px"></div>
+      <svg id="gC" class="wg" height="110" role="img" aria-label="Guadagni e perdite realizzati cumulati di ${c}"></svg>
+      <div class="assi"><span>${giorno(x0)}</span><span>${giorno(x1)}</span></div>
+      ${bottoniScala()}
+      ${fonte()}
+    </div>`;
+  }
+  function cardMoneta(c, conOrdini) {
+    const m = D.m[c], val = (m.q || 0) * m.p, ord = m.o || [];
+    const carico = m.pm ? ` · carico medio ${prz(m.pm)} (${pc(m.p / m.pm - 1, 0)})` : "";
+    let h = conOrdini ? `<div class="card"><div class="lab">Ordini aperti ${c}</div><div style="margin-top:2px">` :
+      `<div class="card" data-c="${c}">
+      <div class="riga"><span class="medio">${c}</span><span class="medio">${eur(val)}</span></div>
+      <div class="piccolo">${qta(m.q || 0)} ${c} · prezzo ${prz(m.p)}${carico}</div>
+      <div style="margin-top:6px">`;
+    if (!ord.length) h += `<div class="piccolo">nessun ordine aperto</div>`;
+    ord.forEach(([lato, pr, e, tipo, pa, q, cex], i) => {
+      const acq = lato === "B", d = pr / m.p - 1;
+      let tag = ord[i].inviato ? `<span class="tag">⏳ inviato</span>` : tipo === "m" ? `<span class="tag">✋ tuo</span>` : tipo === "p" ? `<span class="tag">📈 proporz.</span>` : "";
+      let extra = "", bott = "";
+      if (!acq && pa && q) {
+        if (cex) tag += `<span class="tag">da CEX.IO</span>`;
+        const ora = q * (m.p * (1 - (m.sp || 0)) - pa), obiettivo = q * (pr - pa);
+        extra = `<span class="gu">se vendi ora <b style="color:${colSegno(ora)}">${segnoEur(ora)}</b> · al prezzo dell'ordine <b style="color:${colSegno(obiettivo)}">${segnoEur(obiettivo)}</b></span>`;
+        bott = `<button class="vendi" data-c="${c}" data-i="${i}" ${ora > 0 && !ord[i].inviato ? "" : "disabled"}>${ord[i].inviato ? "Inviata" : "Vendi ora"}</button>`;
+      }
+      h += `<div class="ord"><span class="pt" style="background:${acq ? "var(--verde)" : "var(--rosso)"}"></span>
+        <span class="cosa">${acq ? "compra" : "vende"} ${eur(e)} a ${prz(pr)}${tag}${extra}</span><span class="dist">${pc(d)}</span>${bott}</div>`;
+    });
+    h += `</div>${conOrdini ? `<button class="nuovo" data-c="${c}">🛒 Nuovo ordine ${c}</button>` : ""}</div>`;
+    return h;
+  }
+
   function wallet() {
     const W = D.w || {}, ore = new Date(D.t * 1000);
     const hh = String(ore.getHours()).padStart(2, "0") + ":" + String(ore.getMinutes()).padStart(2, "0");
-    const diff = (W.val || 0) - (W.fermo || 0), lib = Math.max(0, (W.tot || 0) - (W.imp || 0));
-    const qImp = W.tot ? (W.imp || 0) / W.tot : 0;
-    let h = `<div class="card">
-      <div class="riga"><span class="lab">Valore portafoglio ombra</span><span class="piccolo">dati delle ${hh}</span></div>
-      <div class="grande">${eur(W.val || 0)}</div>
-      <div class="piccolo">rispetto al portafoglio fermo <b style="color:${diff >= 0 ? "var(--verde)" : "var(--rosso)"}">${diff >= 0 ? "+" : "−"}${eur(Math.abs(diff))}</b>
-        · guadagni incassati ${eur(W.plus || 0)}</div>
-    </div>
-    <div class="card">
-      <div class="riga"><span class="lab">Cassa</span><span class="medio">${eur(W.tot || 0)}</span></div>
-      <div class="barra" role="img" aria-label="Cassa impegnata e libera">
-        <i style="width:${(qImp * 100).toFixed(1)}%;background:var(--arancio)"></i><i style="flex:1;background:var(--verde)"></i></div>
-      <div class="riga piccolo"><span><span style="color:var(--arancio)">■</span> impegnata negli acquisti ${eur(W.imp || 0)}</span>
-        <span><span style="color:var(--verde)">■</span> libera ${eur(lib)}</span></div>
-      ${W.prop ? `<div class="piccolo" style="margin-top:6px">🛒 ${W.prop} scalini proposti aspettano la tua risposta nella chat</div>` : ""}
-    </div>`;
-    for (const c of Object.keys(D.m)) {
-      const m = D.m[c], val = (m.q || 0) * m.p, ord = m.o || [];
-      const carico = m.pm ? ` · carico medio ${prz(m.pm)} (${pc(m.p / m.pm - 1, 0)})` : "";
-      h += `<div class="card" data-c="${c}">
-        <div class="riga"><span class="medio">${c}</span><span class="medio">${eur(val)}</span></div>
-        <div class="piccolo">${qta(m.q || 0)} ${c} · prezzo ${prz(m.p)}${carico}</div>
-        <div style="margin-top:6px">`;
-      if (!ord.length) h += `<div class="piccolo">nessun ordine aperto</div>`;
-      ord.forEach(([lato, pr, e, tipo, pa, q, cex], i) => {
-        const acq = lato === "B", d = pr / m.p - 1;
-        let tag = ord[i].inviato ? `<span class="tag">⏳ inviato</span>` : tipo === "m" ? `<span class="tag">✋ tuo</span>` : tipo === "p" ? `<span class="tag">📈 proporz.</span>` : "";
-        let extra = "", bott = "";
-        if (!acq && pa && q) {
-          if (cex) tag += `<span class="tag">da CEX.IO</span>`;
-          const ora = q * (m.p * (1 - (m.sp || 0)) - pa), obiettivo = q * (pr - pa);
-          const col = x => x > 0 ? "var(--verde)" : "var(--rosso)";
-          const segno = x => (x >= 0 ? "+" : "−") + eur(Math.abs(x));
-          extra = `<span class="gu">se vendi ora <b style="color:${col(ora)}">${segno(ora)}</b> · al prezzo dell'ordine <b style="color:${col(obiettivo)}">${segno(obiettivo)}</b></span>`;
-          bott = `<button class="vendi" data-c="${c}" data-i="${i}" ${ora > 0 && !ord[i].inviato ? "" : "disabled"}>${ord[i].inviato ? "Inviata" : "Vendi ora"}</button>`;
-        }
-        h += `<div class="ord"><span class="pt" style="background:${acq ? "var(--verde)" : "var(--rosso)"}"></span>
-          <span class="cosa">${acq ? "compra" : "vende"} ${eur(e)} a ${prz(pr)}${tag}${extra}</span><span class="dist">${pc(d)}</span>${bott}</div>`;
-      });
-      h += `</div></div>`;
+    let h = `<div class="monete" id="wfiltro">` + ["tot"].concat(Object.keys(D.m)).map(c =>
+      `<button data-c="${c}" class="${c === wcoin ? "on" : ""}">${c === "tot" ? "Tutte" : c}</button>`).join("") + `</div>`;
+    if (wcoin === "tot") {
+      const diff = (W.val || 0) - (W.fermo || 0), lib = Math.max(0, (W.tot || 0) - (W.imp || 0));
+      const qImp = W.tot ? (W.imp || 0) / W.tot : 0;
+      h += `<div class="card">
+        <div class="riga"><span class="lab">Valore portafoglio ombra</span><span class="piccolo">dati delle ${hh}</span></div>
+        <div class="grande">${eur(W.val || 0)}</div>
+        <div class="piccolo">rispetto al portafoglio fermo <b style="color:${colSegno(diff)}">${segnoEur(diff)}</b>
+          · guadagni incassati ${eur(W.plus || 0)}</div>
+      </div>` + cardAndamento() + `
+      <div class="card">
+        <div class="riga"><span class="lab">Cassa</span><span class="medio">${eur(W.tot || 0)}</span></div>
+        <div class="barra" role="img" aria-label="Cassa impegnata e libera">
+          <i style="width:${(qImp * 100).toFixed(1)}%;background:var(--arancio)"></i><i style="flex:1;background:var(--verde)"></i></div>
+        <div class="riga piccolo"><span><span style="color:var(--arancio)">■</span> impegnata negli acquisti ${eur(W.imp || 0)}</span>
+          <span><span style="color:var(--verde)">■</span> libera ${eur(lib)}</span></div>
+        ${W.prop ? `<div class="piccolo" style="margin-top:6px">🛒 ${W.prop} scalini proposti aspettano la tua risposta nella chat</div>` : ""}
+      </div>`;
+      for (const c of Object.keys(D.m)) h += cardMoneta(c, false);
+    } else {
+      const c = wcoin, m = D.m[c], val = (m.q || 0) * m.p;
+      const ora = m.pm ? (m.q || 0) * (m.p * (1 - (m.sp || 0)) - m.pm) : 0;
+      h += `<div class="card">
+        <div class="riga"><span class="lab">Valore ${c}</span><span class="piccolo">dati delle ${hh}</span></div>
+        <div class="grande">${eur(val)}</div>
+        <div class="piccolo">${qta(m.q || 0)} ${c} · prezzo ${prz(m.p)}${m.pm ? ` · carico medio ${prz(m.pm)} (${pc(m.p / m.pm - 1, 0)})` : ""}${m.pm ? ` · se vendessi tutto ora <b style="color:${colSegno(ora)}">${segnoEur(ora)}</b>` : ""}</div>
+      </div>` + cardMoneta(c, true) + cardGuadagniMoneta(c);
     }
     h += `<div class="nota">Dati dell'ultimo giro del bot (${hh}). ${D.g ? "Per aggiornarli tocca <b>🔄 Aggiorna</b>." : "Per aggiornarli scrivi <b>ordine</b> al bot."}<br>
-      Tocca una moneta per fare un nuovo ordine. <b>Simulazione: nessun ordine reale.</b></div>`;
+      <b>Simulazione: nessun ordine reale.</b></div>`;
     $("vWallet").innerHTML = h;
-    [...$("vWallet").querySelectorAll(".card[data-c]")].forEach(el => el.onclick = () => { coin = el.dataset.c; mostra("o"); imposta(); });
+    // grafici (dopo l'inserimento, per conoscere la larghezza)
+    if (H && wcoin === "tot") {
+      const pV = pannello("gV", 110, [{ v: H.v, col: "var(--blu)", gradini: true }], H.mv);
+      const pG = pannello("gG", 90, [{ v: H.g.tot, col: "var(--arancio)" }], null, true);
+      disegna(pV); disegna(pG);
+      const testoV = (i, ult) => `${ult ? "oggi" : giorno(H.t[i])} · versato netto <b>${eur(H.v[i])}</b>`;
+      const testoG = (i, ult) => `${ult ? "oggi" : giorno(H.t[i])} · guadagni/perdite realizzati <b style="color:${colSegno(H.g.tot[i])}">${segnoEur(H.g.tot[i])}</b>`;
+      tocco(pV, "infoV", testoV); tocco(pG, "infoG", testoG);
+    } else if (H && H.g && H.g[wcoin]) {
+      const pC = pannello("gC", 110, [{ v: H.g[wcoin], col: "var(--arancio)" }], null, true);
+      disegna(pC);
+      tocco(pC, "infoC", (i, ult) => `${ult ? "oggi" : giorno(H.t[i])} · cumulati <b style="color:${colSegno(H.g[wcoin][i])}">${segnoEur(H.g[wcoin][i])}</b>`);
+    }
+    [...$("wfiltro").children].forEach(b => b.onclick = () => { wcoin = b.dataset.c; wallet(); });
+    [...$("vWallet").querySelectorAll(".wsc")].forEach(b => b.onclick = () => { wscala = b.dataset.k; wallet(); });
+    [...$("vWallet").querySelectorAll(".card[data-c]")].forEach(el => el.onclick = () => { if (wcoin === "tot") { wcoin = el.dataset.c; wallet(); window.scrollTo(0, 0); } });
+    [...$("vWallet").querySelectorAll(".nuovo")].forEach(b => b.onclick = ev => { ev.stopPropagation(); coin = b.dataset.c; mostra("o"); imposta(); });
     [...$("vWallet").querySelectorAll(".vendi")].forEach(b => b.onclick = ev => { ev.stopPropagation(); vendiOra(b.dataset.c, +b.dataset.i); });
   }
 
