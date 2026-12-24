@@ -431,7 +431,7 @@
     const [x0, x1] = finestra();
     return { id, alto, serie, marc: marc || [], zero, x0, x1 };
   }
-  function disegna(p) {
+  function disegnaW(p) {
     const svg = $(p.id); if (!svg) return;
     const W = Math.max(200, Math.round(svg.getBoundingClientRect().width) || 300), Hh = p.alto, pad = 8;
     svg.setAttribute("viewBox", `0 0 ${W} ${Hh}`); svg.setAttribute("preserveAspectRatio", "none");
@@ -632,14 +632,14 @@
                                          { v: H.v, col: "var(--hint)", gradini: true, tratt: true, ancora: true }];
       if (movFiltro.g) serie.push({ v: H.g.tot, col: "var(--arancio)" });
       const pA = pannello("gA", 190, serie, H.mv, movFiltro.g);
-      pA.assiY = true; disegna(pA);
+      pA.assiY = true; disegnaW(pA);
       tocco(pA, "infoA", (i, ult) => `${ult ? "oggi" : giorno(H.t[i])} · valore <b>${eur(val[i])}</b> · versato <b>${eur(H.v[i])}</b>` +
         (movFiltro.g ? ` · guadagni <b style="color:${colSegno(H.g.tot[i])}">${segnoEur(H.g.tot[i])}</b>` : ""));
       [...$("vWallet").querySelectorAll(".chip")].forEach(b => b.onclick = () => { movFiltro[b.dataset.k] = !movFiltro[b.dataset.k]; wallet(); });
       if ($("bMov")) $("bMov").onclick = () => { movTutti = !movTutti; wallet(); };
     } else if (H && H.g && H.g[wcoin]) {
       const pC = pannello("gC", 110, [{ v: H.g[wcoin], col: "var(--arancio)" }], null, true);
-      disegna(pC);
+      disegnaW(pC);
       tocco(pC, "infoC", (i, ult) => `${ult ? "oggi" : giorno(H.t[i])} · cumulati <b style="color:${colSegno(H.g[wcoin][i])}">${segnoEur(H.g[wcoin][i])}</b>`);
     }
     [...$("wfiltro").children].forEach(b => b.onclick = () => {
