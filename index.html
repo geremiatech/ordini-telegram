@@ -47,6 +47,11 @@
   .schede button { flex: 1; padding: 8px 0; border: 0; border-radius: 9px; background: transparent; color: var(--hint);
                    font: 600 14px inherit; font-family: inherit; }
   .schede button.on { background: var(--bg); color: var(--tx); }
+  .giro { display: none; align-items: center; gap: 10px; margin: -4px 0 12px; }
+  .giro span { flex: 1; font-size: 12px; color: var(--hint); }
+  .giro button { border: 1px solid var(--hint); background: transparent; color: var(--tx); border-radius: 9px;
+                 padding: 6px 12px; font: 600 13px inherit; font-family: inherit; }
+  .giro button:disabled { opacity: .5; }
   .barra { height: 8px; border-radius: 4px; background: var(--bg); overflow: hidden; margin: 8px 0 4px; display: flex; gap: 2px; }
   .barra i { display: block; height: 100%; }
   .ord { display: flex; align-items: baseline; gap: 8px; padding: 7px 0; border-top: 1px solid var(--bg);
@@ -67,6 +72,7 @@
 <body>
 <div id="app">
   <div class="schede" id="schede"><button data-v="o">🛒 Nuovo ordine</button><button data-v="w">👛 Wallet</button></div>
+  <div class="giro" id="giro"><span id="giroTesto"></span><button id="bGiro">🔄 Aggiorna</button></div>
   <div id="vWallet"></div>
   <div id="vOrdine">
   <div class="monete" id="monete"></div>
@@ -99,7 +105,7 @@
   </div>
 
   <button id="invia">Invia ordine</button>
-  <div class="nota">L'ordine resta in attesa e si esegue da solo se il prezzo scende fin lì.<br>Il bot lo registra al suo prossimo giro. <b>Simulazione: nessun ordine reale.</b></div>
+  <div class="nota">L'ordine resta in attesa e si esegue da solo se il prezzo scende fin lì.<br><span id="notaGiro">Il bot lo registra al suo prossimo giro.</span> <b>Simulazione: nessun ordine reale.</b></div>
   </div>
 </div>
 <div id="vuoto">Apri questa pagina dai pulsanti <b>🛒 Nuovo ordine</b> o <b>👛 Wallet</b> nella chat del bot.</div>
@@ -271,13 +277,51 @@
     $("grafico").innerHTML = h;
   }
 
+  // ---------------------------------------------------------------- giro del bot subito
+  // La chiave (solo "avvia giro", limitata al repository del bot) arriva nel link dopo "#", come gli altri dati.
+  let giroInCorso = false;
+  async function avviaGiro() {
+    if (!D.g || !D.r || giroInCorso) return false;
+    giroInCorso = true;
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 8000);
+    try {
+      const r = await fetch(`https://api.github.com/repos/${D.r}/actions/workflows/osservatore.yml/dispatches`, {
+        method: "POST", signal: ctl.signal,
+        headers: { "Authorization": "Bearer " + D.g, "Accept": "application/vnd.github+json",
+                   "X-GitHub-Api-Version": "2022-11-28" },
+        body: JSON.stringify({ ref: "main", inputs: { pagina: "true" } })
+      });
+      return r.status === 204;
+    } catch (x) { return false; }
+    finally { clearTimeout(timer); giroInCorso = false; }
+  }
+  if (D.g && D.r) {
+    $("giro").style.display = "flex";
+    $("giroTesto").textContent = "Dati del giro delle " + new Date(D.t * 1000).toTimeString().slice(0, 5);
+    $("bGiro").onclick = async () => {
+      $("bGiro").disabled = true; $("giroTesto").textContent = "Avvio il giro…";
+      const ok = await avviaGiro();
+      $("giroTesto").textContent = ok ? "✓ Giro avviato: tra 1–2 minuti ti arrivano in chat i pulsanti aggiornati."
+                                      : "Non sono riuscito ad avviare il giro. Riprova tra poco.";
+      $("giroTesto").style.color = ok ? "var(--verde)" : "var(--rosso)";
+      if (!ok) $("bGiro").disabled = false;
+      try { tg && tg.HapticFeedback && tg.HapticFeedback.notificationOccurred(ok ? "success" : "error"); } catch (x) {}
+    };
+  }
+  // manda il messaggio al bot; prima fa partire il giro, così viene eseguito subito
+  async function mandaAlBot(dati) {
+    await avviaGiro();
+    tg.sendData(dati);                                // chiude la pagina
+  }
+
   function invia() {
     const { p, e } = stato();
     if (D.lib < minEur) return;
     const dati = JSON.stringify({ v: 1, c: coin, p: p, e: e, t: D.t });
     if (tg && tg.sendData && tg.initData !== undefined) {
       try { tg.HapticFeedback && tg.HapticFeedback.notificationOccurred("success"); } catch (x) {}
-      tg.sendData(dati);                              // chiude la pagina e manda l'ordine al bot
+      if (tg.MainButton) tg.MainButton.showProgress();
+      mandaAlBot(dati);                               // chiude la pagina e manda l'ordine al bot
     } else {
       alert("Apri la pagina da Telegram per inviare l'ordine.\n" + dati);
     }
@@ -353,10 +397,10 @@
     const m = D.m[c], [, pr, , , pa, q] = m.o[i];
     const px = m.p * (1 - (m.sp || 0)), g = q * (px - pa);
     const testo = `Vendere subito ${qta(q)} ${c} a circa ${prz(px)}?\nGuadagno circa ${eur(g)}.\n` +
-                  `L'ordine di vendita a ${prz(pr)} verrà annullato.\nIl bot vende al suo prossimo giro, solo se è ancora in guadagno.`;
+                  `L'ordine di vendita a ${prz(pr)} verrà annullato.\nIl bot vende ${D.g ? "entro 1–2 minuti" : "al suo prossimo giro"}, solo se è ancora in guadagno.`;
     const dati = JSON.stringify({ v: 1, a: "vendi", c: c, q: q, pa: pa, t: D.t });
     if (tg && tg.showConfirm && tg.initData !== undefined) {
-      tg.showConfirm(testo, ok => { if (ok) tg.sendData(dati); });
+      tg.showConfirm(testo, ok => { if (ok) mandaAlBot(dati); });
     } else if (confirm(testo)) {
       alert("Apri la pagina da Telegram per vendere.\n" + dati);
     }
@@ -376,6 +420,7 @@
     window.scrollTo(0, 0);
   }
   [...$("schede").children].forEach(b => b.onclick = () => mostra(b.dataset.v));
+  if (D.g && D.r) $("notaGiro").textContent = "Il bot lo registra subito: conferma in chat tra 1–2 minuti.";
   imposta();
   mostra(vista);
 })();
