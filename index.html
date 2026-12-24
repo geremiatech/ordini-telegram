@@ -33,7 +33,12 @@
   .scorciatoie { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
   .scorciatoie button { border: 1px solid var(--hint); background: transparent; color: var(--tx);
                         border-radius: 16px; padding: 4px 10px; font: 13px inherit; font-family: inherit; }
-  svg { width: 100%; height: 130px; display: block; margin-top: 6px; }
+  svg { width: 100%; height: 150px; display: block; margin-top: 6px; }
+  .scale { display: flex; gap: 4px; margin-top: 8px; }
+  .scale button { flex: 1; padding: 6px 0; border: 0; border-radius: 8px; background: transparent; color: var(--hint);
+                  font: 600 13px inherit; font-family: inherit; }
+  .scale button.on { background: var(--bg); color: var(--tx); }
+  .assi { display: flex; justify-content: space-between; font-size: 11px; color: var(--hint); font-variant-numeric: tabular-nums; }
   .avviso { color: var(--rosso); font-size: 13px; margin-top: 6px; }
   .nota { font-size: 12px; color: var(--hint); text-align: center; margin-top: 4px; }
   #invia { display: none; width: 100%; padding: 13px; border: 0; border-radius: 12px; background: var(--acc);
@@ -47,8 +52,11 @@
 
   <div class="card">
     <div class="riga"><span class="medio" id="titolo"></span><span class="piccolo" id="eta"></span></div>
-    <svg id="grafico" viewBox="0 0 320 130" preserveAspectRatio="none" role="img" aria-label="Prezzo degli ultimi 7 giorni"></svg>
-    <div class="piccolo">ultimi 7 giorni · <span style="color:var(--arancio)">━</span> il tuo prezzo · <span style="color:var(--verde)">┅</span> acquisti già approvati</div>
+    <div class="riga piccolo" style="margin-top:4px"><span id="periodo"></span><span id="variazione"></span></div>
+    <svg id="grafico" viewBox="0 0 320 150" preserveAspectRatio="none" role="img" aria-label="Andamento del prezzo"></svg>
+    <div class="assi"><span id="xInizio"></span><span id="yRange"></span><span id="xFine"></span></div>
+    <div class="scale" id="scale"></div>
+    <div class="piccolo" style="margin-top:6px"><span style="color:var(--arancio)">━</span> il tuo prezzo · <span style="color:var(--verde)">┅</span> acquisti già approvati</div>
   </div>
 
   <div class="card">
@@ -108,6 +116,38 @@
   const prz = p => num(p, dec(p)) + " €";
   const arrot = (p, d) => Math.round(p * 10 ** d) / 10 ** d;
 
+  const SCALE = [
+    { k: "1G", nome: "ultimo giorno", serie: "g", giorni: 1 },
+    { k: "1S", nome: "ultima settimana", serie: "h", giorni: 7 },
+    { k: "1M", nome: "ultimo mese", serie: "h", giorni: 31 },
+    { k: "3M", nome: "ultimi 3 mesi", serie: "q", giorni: 91 },
+    { k: "6M", nome: "ultimi 6 mesi", serie: "q", giorni: 183 },
+    { k: "1A", nome: "ultimo anno", serie: "d", giorni: 365 },
+  ];
+  let scala = "6M", P = null;              // P = prezzi pubblici (prezzi.json), caricati dopo l'avvio
+  fetch("prezzi.json", { cache: "no-store" }).then(r => r.ok ? r.json() : null).then(j => { P = j; aggiorna(); }).catch(() => {});
+
+  // punti [tempo ms, prezzo] della scala scelta; in mancanza dei prezzi pubblici, gli ultimi 7 giorni dal link
+  function punti() {
+    const m = D.m[coin], sc = SCALE.find(s => s.k === scala);
+    const ser = P && P.m && P.m[coin] && P.m[coin][sc.serie];
+    let pts = [];
+    if (ser && ser.v.length) {
+      const da = Date.now() - sc.giorni * 86400000;
+      pts = ser.v.map((v, i) => [ser.t0 + i * ser.dt, v]).filter(x => x[0] >= da);
+    } else {
+      const s = m.s || [], n = s.length;
+      pts = s.map((v, i) => [D.t * 1000 - (n - 1 - i) * 4 * 3600000, v * m.p / 1000]);
+    }
+    if (pts.length && D.t * 1000 > pts[pts.length - 1][0]) pts.push([D.t * 1000, m.p]);
+    return { pts, sc: ser && ser.v.length ? sc : { nome: "ultimi 7 giorni", giorni: 7 } };
+  }
+  const data = (ms, giorni) => {
+    const d = new Date(ms), z = n => String(n).padStart(2, "0");
+    return giorni <= 1 ? `${z(d.getHours())}:${z(d.getMinutes())}` :
+           giorni <= 92 ? `${z(d.getDate())}/${z(d.getMonth() + 1)}` : `${z(d.getMonth() + 1)}/${String(d.getFullYear()).slice(2)}`;
+  };
+
   const monete = Object.keys(D.m);
   let coin = monete[0];
   const minEur = Math.max(1, D.min || 1);
@@ -116,6 +156,12 @@
   const minuti = Math.round((Date.now() / 1000 - D.t) / 60);
   $("eta").textContent = minuti < 60 ? `prezzi di ${minuti} min fa` : `prezzi di ${Math.round(minuti / 60)} h fa`;
   if (minuti > 120) $("eta").style.color = "var(--rosso)";
+
+  SCALE.forEach(s => {
+    const b = document.createElement("button");
+    b.textContent = s.k; b.title = s.nome; b.onclick = () => { scala = s.k; aggiorna(); };
+    $("scale").appendChild(b);
+  });
 
   monete.forEach(c => {
     const b = document.createElement("button");
@@ -173,15 +219,26 @@
   }
 
   function disegna(sel) {
-    const m = D.m[coin], W = 320, H = 130, pad = 6;
-    const serie = (m.s || []).map(v => v * m.p / 1000);
+    const m = D.m[coin], W = 320, H = 150, pad = 6;
+    [...$("scale").children].forEach(b => b.classList.toggle("on", b.textContent === scala));
+    const { pts, sc } = punti();
+    const serie = pts.map(x => x[1]);
+    $("periodo").textContent = sc.nome;
+    if (pts.length > 1) {
+      const v = serie[serie.length - 1] / serie[0] - 1;
+      $("variazione").textContent = (v >= 0 ? "+" : "") + num(v * 100, 1) + "%";
+      $("variazione").style.color = v >= 0 ? "var(--verde)" : "var(--rosso)";
+      $("xInizio").textContent = data(pts[0][0], sc.giorni);
+      $("xFine").textContent = data(pts[pts.length - 1][0], sc.giorni);
+      $("yRange").textContent = `min ${prz(Math.min(...serie))} · max ${prz(Math.max(...serie))}`;
+    }
     const livelli = (m.a || []).filter(a => a > 0);
-    const tutti = serie.concat([sel, m.p], livelli);
+    const tutti = serie.concat([sel, m.p]);
     let lo = Math.min(...tutti), hi = Math.max(...tutti);
     const marg = (hi - lo) * 0.06 || hi * 0.01; lo -= marg; hi += marg;
     const Y = v => pad + (H - 2 * pad) * (1 - (v - lo) / (hi - lo));
     let h = "";
-    livelli.forEach(a => h += `<line x1="0" x2="${W}" y1="${Y(a)}" y2="${Y(a)}" stroke="var(--verde)" stroke-width="1" stroke-dasharray="4 3"/>`);
+    livelli.filter(a => a >= lo && a <= hi).forEach(a => h += `<line x1="0" x2="${W}" y1="${Y(a)}" y2="${Y(a)}" stroke="var(--verde)" stroke-width="1" stroke-dasharray="4 3"/>`);
     if (serie.length > 1) {
       const pts = serie.map((v, i) => `${(i / (serie.length - 1) * W).toFixed(1)},${Y(v).toFixed(1)}`).join(" ");
       h += `<polyline points="${pts}" fill="none" stroke="var(--blu)" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`;
