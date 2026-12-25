@@ -125,6 +125,7 @@
     <div class="riga"><span class="grande" id="prezzo"></span><span class="medio" id="distanza"></span></div>
     <input type="range" id="sPrezzo" min="0" max="300" step="1" aria-label="Prezzo dell'ordine">
     <div class="riga piccolo"><span id="etSx">−30%</span><span id="etDx">subito</span></div>
+    <div class="scorciatoie"><button id="bSubito">⚡ subito</button></div>
   </div>
 
   <div class="card">
@@ -270,14 +271,15 @@
   }
 
   function stato() {
+    // vicino al bordo il dito non è preciso: sotto lo 0,5% vale "subito", sopra il 98% del massimo vale "massimo"
     const m = D.m[coin], x = Number($("sPrezzo").value);
-    const dist = latoO === "B" ? (x - 300) / 1000 : x / 1000;                  // −0,30 … 0 oppure 0 … +0,50
+    let dist = latoO === "B" ? (x - 300) / 1000 : x / 1000; if (Math.abs(dist) < 0.005) dist = 0;                  // −0,30 … 0 oppure 0 … +0,50
     // a 0 = "subito": il prezzo attuale è a metà tra chi compra e chi vende, quindi si accetta la differenza (m.sp)
     // più lo 0,2%; Revolut X esegue comunque al miglior prezzo disponibile, mai peggio di questo limite
     const scarto = dist === 0 ? (latoO === "B" ? 1 : -1) * ((m.sp || 0) + 0.002) : 0;
     const p = arrot(m.p * (1 + dist + scarto), dec(m.p) + 1), max = massimo(p);
     $("sImporto").max = Math.max(minEur, max);
-    const e = Math.min(Number($("sImporto").value), Math.max(minEur, max));
+    let e = Math.min(Number($("sImporto").value), Math.max(minEur, max)); if (latoO === "S" && e >= max * 0.98) e = Math.max(minEur, max);
     // vendita di tutto il disponibile: la quantità esatta, senza resti di arrotondamento
     const q = latoO === "S" && e >= giu((m.av || 0) * p) ? m.av : e / p;
     return { m, dist, p, e, q, max, ok: max >= minEur && !!D.on };
@@ -291,7 +293,7 @@
     $("distanza").textContent = dist === 0 ? (B ? "subito, al massimo" : "subito, almeno") : (dist < 0 ? "−" : "+") + num(Math.abs(dist) * 100, 1) + "%";
     $("importo").textContent = eur(e);
     $("quantita").textContent = "≈ " + qta(q) + " " + coin;
-    $("bProp").textContent = B ? `📈 proporz. ${eur(Math.min(max, (m.tr || minEur) * fattore(dist)))}` : "massimo";
+    $("bProp").textContent = B ? `📈 proporz. ${eur(Math.min(max, (m.tr || minEur) * fattore(dist)))}` : massimo(m.p) < maxEur ? "tutto" : "massimo";
     if (B) $("cassa").textContent = `Euro liberi ${eur(D.lib)} · massimo per ordine ${eur(maxEur)}. Dopo l'acquisto il bot mette in vendita da solo a ${prz(p * (1 + (m.rc || 0)))} (+${num((m.rc || 0) * 100, 1)}%).`;
     else {
       const g = q * (p * 0.9991 - (m.pm || 0));
@@ -374,7 +376,7 @@
   const nuovoId = () => Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10);
 
   // Manda l'ordine al bot. Prima strada: tramite GitHub con la firma di Telegram (la pagina resta aperta e
-  // il giro parte subito). Se non riesce: il metodo di Telegram, che chiude la pagina.
+  // il giro parte subito). Senza firma (pagina aperta da altri pulsanti) l'ordine non parte.
   // Se l'esito è incerto e si riprova lo stesso ordine, l'identificativo resta uguale: il bot lo esegue una volta sola.
   let inInvio = false; const incerti = {};
   async function mandaAlBot(obj, fatto) {
@@ -385,12 +387,8 @@
     const dati = JSON.stringify(obj);
     try {
       if (D.g && D.r && tg && tg.initData && await avviaGiro({ ordine: dati, firma: tg.initData })) { delete incerti[firmaObj]; fatto(); return; }
-      if (tg && tg.sendData && tg.initData !== undefined && !tg.initData) {
-        // metodo di riserva: funziona solo se la pagina è aperta dai pulsanti della tastiera (e la chiude)
-        try { tg.sendData(dati); }
-        catch (x) { avviso("Invio non riuscito: apri la pagina dal pulsante Wallet accanto al campo di testo.", false); }
-      }
-      else avviso(tg && tg.initData ? "Non so se l'ordine è partito. Guarda la chat tra 2 minuti prima di riprovare." : "Apri la pagina da Telegram per inviare l'ordine.", false);
+      avviso(tg && tg.initData ? "Non so se l'ordine è partito. Guarda la chat tra 2 minuti prima di riprovare."
+        : "Ordine NON inviato: chiudi e apri la pagina dal pulsante Wallet accanto al campo di testo.", false);
     } finally {
       inInvio = false;
       if (tg && tg.MainButton) tg.MainButton.hideProgress();
@@ -411,7 +409,7 @@
     const { m, p, e, q, ok } = stato(), c = coin, l = latoO, B = l === "B";
     if (!ok || inInvio || scaduta()) return;
     const cosa = `${B ? "compra" : "vendi"} ${eur(e)} di ${c} a ${prz(p)}`;
-    conferma(`ORDINE VERO su Revolut X:\n${cosa} (circa ${qta(q)} ${c}).\nConfermi?`, () => {
+    conferma(`ORDINE VERO su Revolut X:\n${cosa} (circa ${qta(q)} ${c}).${B ? "" : m.av - q > m.av * 1e-6 ? `\nTi restano ${qta(m.av - q)} ${c} liberi.` : `\nSono TUTTI i ${c} liberi.`}\nConfermi?`, () => {
       if (tg && tg.MainButton) tg.MainButton.showProgress();
       const obj = { v: 2, a: B ? "compra" : "vendi", c: c, p: p, t: D.t };
       if (B) obj.e = e; else obj.q = q;
@@ -428,6 +426,7 @@
 
   $("sPrezzo").addEventListener("input", aggiorna);
   $("sImporto").addEventListener("input", aggiorna);
+  $("bSubito").onclick = () => { $("sPrezzo").value = latoO === "B" ? 300 : 0; aggiorna(); };
   $("bCost").onclick = () => { const { m, max } = stato(); $("sImporto").value = latoO === "B" ? m.tr || minEur : max / 2; aggiorna(); };
   $("bProp").onclick = () => { const { m, dist, max } = stato(); $("sImporto").value = latoO === "B" ? (m.tr || minEur) * fattore(dist) : max; aggiorna(); };
   $("invia").onclick = invia;
