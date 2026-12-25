@@ -131,6 +131,14 @@
   .nuovo { width: 100%; margin-top: 10px; padding: 9px; border: 0; border-radius: 10px; background: var(--acc);
            color: var(--acctx); font: 600 14px inherit; font-family: inherit; }
   .tag { font-size: 11px; color: var(--hint); border: 1px solid var(--hint); border-radius: 8px; padding: 0 5px; margin-left: 4px; }
+  /* Nuovo ordine: blu = acquisto, arancio = vendita, come nel Wallet */
+  #vOrdine { --lato: var(--blu); --tasto: #257de0; } #vOrdine.vende { --lato: var(--arancio); --tasto: #c4500f; }
+  #vOrdine .piccolo { font-size: 13px; } #vOrdine .assi { font-size: 12px; }
+  #vOrdine input[type=range] { accent-color: var(--lato); }
+  #lati button.on { color: var(--lato); } #invia { background: var(--tasto); color: #fff; } #invia:disabled { opacity: .5; }
+  #vOrdine .due + .barra { margin-top: 10px; }
+  .linea.grande { font-size: inherit; font-weight: inherit; display: block; position: relative; height: 26px; margin: 10px 8px 0; }
+  .linea .mio { top: 6px; width: 16px; height: 16px; border-radius: 8px; background: var(--lato); box-shadow: 0 0 0 3px var(--sec), 0 0 0 5px var(--lato); }
   #vWallet { display: none; }
   #vuoto { display: none; text-align: center; color: var(--hint); margin-top: 40px; }
 </style>
@@ -141,38 +149,43 @@
   <div class="giro" id="giro"><span id="giroTesto"></span><button id="bGiro">🔄 Aggiorna</button></div>
   <div id="vWallet"></div>
   <div id="vOrdine">
-  <div class="schede" id="lati"><button data-l="B">Compra</button><button data-l="S">Vendi</button></div>
+  <div class="schede" id="lati"><button data-l="B">↓ Compra</button><button data-l="S">↑ Vendi</button></div>
   <div class="avviso" id="spento" style="margin:0 0 10px"></div>
   <div class="monete" id="monete"></div>
   <div class="menuAltre" id="altreO" style="display:none"></div>
 
   <div class="card">
-    <div class="riga"><span class="medio" id="titolo"></span><span class="piccolo" id="eta"></span></div>
-    <div class="riga piccolo" style="margin-top:4px"><span id="periodo"></span><span id="variazione"></span></div>
+    <div class="riga"><span class="lab" id="titolo"></span><span class="piccolo" id="eta"></span></div>
+    <div class="wGrande" id="oraP"></div>
+    <div class="riga piccolo"><span id="periodo"></span><span id="variazione" style="font-weight:600"></span></div>
     <svg id="grafico" viewBox="0 0 320 150" preserveAspectRatio="none" role="img" aria-label="Andamento del prezzo"></svg>
     <div class="assi"><span id="xInizio"></span><span id="yRange"></span><span id="xFine"></span></div>
     <div class="scale" id="scale"></div>
-    <div class="piccolo" style="margin-top:6px"><span style="color:var(--arancio)">━</span> il tuo prezzo · <span style="color:var(--verde)">┅</span> ordini già aperti</div>
+    <div class="piccolo" style="margin-top:6px"><span style="color:var(--tx)">━</span> prezzo · <span style="color:var(--lato)">━</span> il tuo ordine ·
+      <span style="color:var(--blu)">┅</span> acquisti e <span style="color:var(--arancio)">┅</span> vendite in attesa</div>
   </div>
 
   <div class="card">
     <div class="lab" id="labPrezzo">Prezzo di acquisto</div>
-    <div class="riga"><span class="grande" id="prezzo"></span><span class="medio" id="distanza"></span></div>
+    <div class="riga"><span class="wGrande" id="prezzo"></span><span class="medio" id="distanza"></span></div>
     <input type="range" id="sPrezzo" min="0" max="300" step="1" aria-label="Prezzo dell'ordine">
     <div class="riga piccolo"><span id="etSx">−30%</span><span id="etDx">subito</span></div>
     <div class="scorciatoie"><button id="bSubito">⚡ subito</button></div>
+    <div id="linO"></div>
   </div>
 
   <div class="card">
     <div class="lab">Importo</div>
-    <div class="riga"><span class="grande" id="importo"></span><span class="piccolo" id="quantita"></span></div>
+    <div class="riga"><span class="wGrande" id="importo"></span><span class="piccolo" id="quantita"></span></div>
     <input type="range" id="sImporto" aria-label="Importo in euro">
     <div class="scorciatoie">
       <button id="bCost">costante</button><button id="bProp">📈 proporzionale</button>
     </div>
-    <div class="piccolo" style="margin-top:8px" id="cassa"></div>
+    <div class="due" id="cassa"></div>
     <div class="avviso" id="avviso"></div>
   </div>
+
+  <div class="card" id="dopo"></div>
 
   <button id="invia">Invia ordine</button>
   <div class="nota"><b>Ordine vero, con soldi veri.</b> Resta in attesa su Revolut X e si esegue da solo se il prezzo arriva lì. Commissione circa 0,09%.<br><span id="notaGiro"></span></div>
@@ -321,7 +334,8 @@
     filtroOrdine();
     [...$("lati").children].forEach(b => b.classList.toggle("on", b.dataset.l === latoO));
     const m = D.m[coin], B = latoO === "B";
-    $("titolo").textContent = `${coin} · ora ${prz(m.p)}`;
+    $("vOrdine").classList.toggle("vende", !B);
+    $("titolo").textContent = `Prezzo ${coin} ora`; $("oraP").textContent = prz(m.p);
     $("labPrezzo").textContent = B ? "Prezzo di acquisto" : "Prezzo di vendita";
     $("etSx").textContent = B ? "−30%" : "subito"; $("etDx").textContent = B ? "subito" : "+50%";
     $("sPrezzo").max = B ? 300 : 500; $("sPrezzo").value = B ? 270 : 30;       // di partenza −3% o +3%
@@ -352,8 +366,15 @@
   function dopoAcquisto(m, p, e) {
     const [parte, maxParti, minimo] = D.pz || [20, 5, 0.5], n = Math.max(1, Math.min(maxParti, Math.floor(e / parte + 0.025)));
     const costo = p * 1.0009, r = Math.max(m.rc || 0, (1 + minimo / (e / n)) / 0.9991 - 1);
-    const liv = Array.from({ length: n }, (_, i) => `${prz(costo * (1 + r * (i + 1)))} (+${num(r * (i + 1) * 100, 1)}%)`);
-    return `Dopo l'acquisto il bot mette in vendita da solo${n > 1 ? ` in ${n} parti` : ""} a ${liv.join(" e ")}.`;
+    return Array.from({ length: n }, (_, i) => { const pr = costo * (1 + r * (i + 1)), q = e / n / costo; return { pr, su: r * (i + 1), euro: q * pr, g: q * pr * 0.9991 - e / n }; });
+  }
+  // la stessa linea del Wallet: prezzo di ora al centro, ordini già in attesa e (cerchio) quello che stai preparando
+  function lineaOrdine(m, p) {
+    const z = (m.o || []).map(o => [o[0], o[1] / m.p - 1]), d = p / m.p - 1, largo = Math.max(0.06, Math.abs(d), ...z.map(x => Math.abs(x[1])));
+    const x = v => `left:${(50 + v / largo * 48).toFixed(1)}%`;
+    return `<div class="linea grande" role="img" aria-label="Il tuo ordine rispetto al prezzo di ora e agli ordini in attesa"><i></i>${z.map(([l, v]) =>
+      `<u style="${x(v)};color:${l === "S" ? "var(--arancio)" : "var(--blu)"}">${l === "S" ? "▲" : "▼"}</u>`).join("")}<em></em><u class="mio" style="${x(d)}"></u></div>
+      <div class="riga piccolo"><span>● il tuo ordine</span><span>┃ prezzo di ora</span><span>▼▲ già in attesa</span></div>`;
   }
 
   function aggiorna() {
@@ -364,17 +385,26 @@
     $("importo").textContent = eur(e);
     $("quantita").textContent = "≈ " + qta(q) + " " + coin;
     $("bProp").textContent = B ? `📈 proporz. ${eur(Math.min(max, (m.tr || minEur) * fattore(dist)))}` : massimo(m.p) < maxEur ? "tutto" : "massimo";
-    if (B) $("cassa").textContent = `Euro liberi ${eur(D.lib)} · massimo per ordine ${eur(maxEur)}. ${dopoAcquisto(m, p, e)}`;
-    else {
+    $("linO").innerHTML = lineaOrdine(m, p);
+    const voce = (t, v, sotto) => `<div><span class="lab">${t}</span><b>${v}</b>${sotto ? `<span class="piccolo">${sotto}</span>` : ""}</div>`;
+    if (B) {
+      $("cassa").innerHTML = voce("Euro liberi", eur(D.lib)) + voce("Massimo per ordine", eur(maxEur));
+      const L = dopoAcquisto(m, p, e);
+      $("dopo").innerHTML = `<div class="lab" style="margin-bottom:8px">Dopo l'acquisto il bot mette in vendita da solo${L.length > 1 ? `, in ${L.length} parti` : ""}</div>` + L.map(x =>
+        `<div class="so" style="border-color:var(--arancio)"><span class="cosa"><b>↑ vendi a ${prz(x.pr)}</b> <span class="piccolo">+${num(x.su * 100, 1)}%</span>
+          <span class="piccolo" style="display:block">${eur(x.euro)} · 🎯 automatico</span></span><span class="piccolo" style="text-align:right">guadagno<br><b style="font-size:15px;color:var(--verde)">${segnoEur(x.g)}</b></span></div>`).join("");
+    } else {
       const g = q * (p * 0.9991 - (m.pm || 0));
-      $("cassa").innerHTML = `Liberi ${qta(m.av || 0)} ${coin} (${eur((m.av || 0) * m.p)}) · massimo per ordine ${eur(maxEur)}.<br>Rispetto al costo medio di ${prz(m.pm || 0)}: <b style="color:${colSegno(g)}">${segnoEur(g)}</b>`;
+      $("cassa").innerHTML = voce(`${coin} liberi`, qta(m.av || 0), eur((m.av || 0) * m.p)) + voce("Massimo per ordine", eur(maxEur));
+      $("dopo").innerHTML = `<div class="lab">Se la vendita viene eseguita</div><div class="due">${voce("Incassi", eur(e * 0.9991), "tolta la commissione")}<div><span class="lab">Guadagno</span><b style="color:${colSegno(g)}">${segnoEur(g)}</b><span class="piccolo">costo medio ${prz(m.pm || 0)}</span></div></div>`;
     }
+    $("dopo").style.display = max < minEur ? "none" : "block";
     $("avviso").textContent = max < minEur ? (B ? "Non ci sono euro liberi sul conto Revolut X: versali prima di comprare." :
         m.sk > 0 ? `${coin} è in staking: sbloccalo nell'app Revolut X per poterlo vendere.` : `Non c'è ${coin} libero da vendere.`) :
       dist === 0 ? `Si esegue appena arriva, al miglior prezzo disponibile: ${B ? "mai sopra" : "mai sotto"} ${prz(p)}.` : "";
     disegna(p);
     const testo = `${B ? "Compra" : "Vendi"} ${eur(e)} di ${coin} a ${dist === 0 ? (B ? "max " : "min ") : ""}${prz(p)}`;
-    if (tg && tg.MainButton && tg.initData !== undefined) tg.MainButton.setParams({ text: testo, is_visible: ok, is_active: ok });
+    if (tg && tg.MainButton && tg.initData !== undefined) tg.MainButton.setParams({ text: testo, is_visible: ok, is_active: ok, color: B ? "#257de0" : "#c4500f", text_color: "#ffffff" });
     else { $("invia").style.display = "block"; $("invia").textContent = testo; $("invia").disabled = !ok; }
   }
 
@@ -392,18 +422,17 @@
       $("xFine").textContent = data(pts[pts.length - 1][0], sc.giorni);
       $("yRange").textContent = `min ${prz(Math.min(...serie))} · max ${prz(Math.max(...serie))}`;
     }
-    const livelli = (m.o || []).map(o => o[1]);
     const tutti = serie.concat([sel, m.p]);
     let lo = Math.min(...tutti), hi = Math.max(...tutti);
     const marg = (hi - lo) * 0.06 || hi * 0.01; lo -= marg; hi += marg;
     const Y = v => pad + (H - 2 * pad) * (1 - (v - lo) / (hi - lo));
     let h = "";
-    livelli.filter(a => a >= lo && a <= hi).forEach(a => h += `<line x1="0" x2="${W}" y1="${Y(a)}" y2="${Y(a)}" stroke="var(--verde)" stroke-width="1" stroke-dasharray="4 3"/>`);
+    (m.o || []).filter(o => o[1] >= lo && o[1] <= hi).forEach(([l, a]) => h += `<line x1="0" x2="${W}" y1="${Y(a)}" y2="${Y(a)}" stroke="${l === "S" ? "var(--arancio)" : "var(--blu)"}" stroke-width="1.5" stroke-dasharray="4 3" vector-effect="non-scaling-stroke"/>`);
     if (serie.length > 1) {
       const pts = serie.map((v, i) => `${(i / (serie.length - 1) * W).toFixed(1)},${Y(v).toFixed(1)}`).join(" ");
-      h += `<polyline points="${pts}" fill="none" stroke="var(--blu)" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`;
+      h += `<polyline points="${pts}" fill="none" stroke="var(--tx)" stroke-width="1.5" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`;
     }
-    h += `<line x1="0" x2="${W}" y1="${Y(sel)}" y2="${Y(sel)}" stroke="var(--arancio)" stroke-width="2" vector-effect="non-scaling-stroke"/>`;
+    h += `<line x1="0" x2="${W}" y1="${Y(sel)}" y2="${Y(sel)}" stroke="var(--lato)" stroke-width="2.5" vector-effect="non-scaling-stroke"/>`;
     $("grafico").innerHTML = h;
   }
 
