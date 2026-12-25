@@ -384,11 +384,16 @@
   }
   const fattore = d => Math.min(D.x || 3, 1 + (D.kp || 10) * Math.abs(d));
 
-  // come il bot: parti da circa 20 €, ognuna a un livello più alto e con almeno 0,50 € netti
+  // come il bot (prezzo_vendita in reale.py): parti da circa 20 €, a gradini di 0,50 € di guadagno netto (o 2% della spesa,
+  // se di più), salendo ancora se c'è già una vendita della stessa moneta a meno dell'1%
   function dopoAcquisto(m, p, e) {
-    const [parte, maxParti, minimo] = D.pz || [20, 5, 0.5], n = Math.max(1, Math.min(maxParti, Math.floor(e / parte + 0.025)));
-    const costo = p * 1.0009, r = Math.max(m.rc || 0, (1 + minimo / (e / n)) / 0.9991 - 1);
-    return Array.from({ length: n }, (_, i) => { const pr = costo * (1 + r * (i + 1)), q = e / n / costo; return { pr, su: r * (i + 1), euro: q * pr, g: q * pr * 0.9991 - e / n }; });
+    const [parte, maxParti, minimo, quota = 0.02, vicino = 0.01] = D.pz || [20, 5, 0.5], n = Math.max(1, Math.min(maxParti, Math.floor(e / parte + 0.025)));
+    const costo = p * 1.0009, euro = e / n, q = euro / costo, passoG = Math.max(minimo, quota * euro), altre = (m.o || []).filter(o => o[0] === "S").map(o => o[1]);
+    return Array.from({ length: n }, (_, i) => {
+      let k = i + 1, pr; const max = k + 50;
+      do { pr = (costo + k * passoG / q) / 0.9991; k++; } while (k < max && altre.some(x => Math.abs(pr / x - 1) < vicino));
+      altre.push(pr); return { pr, su: pr / costo - 1, euro: q * pr, g: q * pr * 0.9991 - euro };
+    });
   }
   // la stessa linea del Wallet: prezzo di ora al centro, ordini già in attesa e (cerchio) quello che stai preparando
   function lineaOrdine(m, p) {
