@@ -110,6 +110,7 @@
   <div class="schede" id="lati"><button data-l="B">Compra</button><button data-l="S">Vendi</button></div>
   <div class="avviso" id="spento" style="margin:0 0 10px"></div>
   <div class="monete" id="monete"></div>
+  <div class="menuAltre" id="altreO" style="display:none"></div>
 
   <div class="card">
     <div class="riga"><span class="medio" id="titolo"></span><span class="piccolo" id="eta"></span></div>
@@ -229,8 +230,10 @@
            giorni <= 92 ? `${z(d.getDate())}/${z(d.getMonth() + 1)}` : `${z(d.getMonth() + 1)}/${String(d.getFullYear()).slice(2)}`;
   };
 
+  // in primo piano le monete possedute (almeno 5 centesimi) o con ordini aperti; le altre nel menu "Altre"
+  const inConto = c => { const m = D.m[c]; return !!m && ((m.q || 0) * m.p >= 0.05 || (m.o || []).length > 0); };
   const monete = Object.keys(D.m);
-  let coin = monete[0];
+  let coin = monete.find(inConto) || monete[0], altreO = false;
   const minEur = Math.max(1, D.min || 1), maxEur = D.max || 50;
   let latoO = "B";                                         // B = compra, S = vendi
   const giu = (x, n = 2) => Math.floor(x * 10 ** n + 1e-6) / 10 ** n;
@@ -249,14 +252,21 @@
     $("scale").appendChild(b);
   });
 
-  monete.forEach(c => {
-    const b = document.createElement("button");
-    b.textContent = c; b.onclick = () => { coin = c; imposta(); };
-    $("monete").appendChild(b);
-  });
+  function filtroOrdine() {
+    const fuori = monete.filter(c => !inConto(c)), scelta = fuori.includes(coin);
+    const bottone = (dove, testo, on, fn) => {
+      const b = document.createElement("button"); b.textContent = testo; b.classList.toggle("on", on); b.onclick = fn; dove.appendChild(b); return b;
+    };
+    const scegli = c => () => { coin = c; altreO = false; imposta(); };
+    $("monete").textContent = ""; $("altreO").textContent = "";
+    monete.filter(inConto).forEach(c => bottone($("monete"), c, c === coin, scegli(c)));
+    if (fuori.length) bottone($("monete"), `${scelta ? coin : "Altre"} ${altreO ? "▴" : "▾"}`, scelta, () => { altreO = !altreO; filtroOrdine(); }).setAttribute("aria-expanded", altreO);
+    fuori.forEach(c => bottone($("altreO"), c, c === coin, scegli(c)));
+    $("altreO").style.display = altreO && fuori.length ? "flex" : "none";
+  }
 
   function imposta() {
-    [...$("monete").children].forEach(b => b.classList.toggle("on", b.textContent === coin));
+    filtroOrdine();
     [...$("lati").children].forEach(b => b.classList.toggle("on", b.dataset.l === latoO));
     const m = D.m[coin], B = latoO === "B";
     $("titolo").textContent = `${coin} · ora ${prz(m.p)}`;
@@ -814,11 +824,11 @@
   function wallet() {
     const W = D.w || {}, ore = new Date(D.t * 1000);
     const hh = String(ore.getHours()).padStart(2, "0") + ":" + String(ore.getMinutes()).padStart(2, "0");
-    // filtro: le monete possedute e poi quelle che compaiono solo nello storico (già vendute)
-    const vendute = H && H.g ? Object.keys(H.g).filter(c => c !== "tot" && !D.m[c]) : [];
+    // filtro: le monete possedute e poi quelle vendute del tutto (seguite dal bot o presenti solo nello storico)
+    const vendute = monete.filter(c => !inConto(c)).concat(H && H.g ? Object.keys(H.g).filter(c => c !== "tot" && !D.m[c]) : []);
     // in riga Tutte e le monete possedute; le altre nel menu "Altre"
     const altraScelta = vendute.includes(wcoin);
-    let h = `<div class="monete filtro" id="wfiltro">` + ["tot"].concat(Object.keys(D.m)).map(c =>
+    let h = `<div class="monete filtro" id="wfiltro">` + ["tot"].concat(monete.filter(inConto)).map(c =>
       `<button data-c="${c}" class="${c === wcoin ? "on" : ""}">${c === "tot" ? "Tutte" : c}</button>`).join("") +
       (vendute.length ? `<button data-c="altre" class="altre${altraScelta ? " on" : ""}" aria-expanded="${menuAltre}">${altraScelta ? wcoin : "Altre"} ${menuAltre ? "▴" : "▾"}</button>` : "") + `</div>`;
     if (menuAltre && vendute.length)
@@ -851,7 +861,7 @@
       h += `<div class="card">
         <div class="riga"><span class="lab">Valore ${c}</span><span class="piccolo">dati delle ${hh}</span></div>
         <div class="grande">${eur(val)}</div>
-        <div class="piccolo">${qta(m.q || 0)} ${c} · prezzo ${prz(m.p)}${m.pm ? ` · carico medio ${prz(m.pm)} (${pc(m.p / m.pm - 1, 0)})` : ""}${m.pm ? ` · se vendessi tutto ora <b style="color:${colSegno(ora)}">${segnoEur(ora)}</b>` : ""}</div>
+        <div class="piccolo">${inConto(c) ? `${qta(m.q || 0)} ${c}` : "Non più posseduta"} · prezzo ${prz(m.p)}${m.pm ? ` · carico medio ${prz(m.pm)} (${pc(m.p / m.pm - 1, 0)})` : ""}${m.pm ? ` · se vendessi tutto ora <b style="color:${colSegno(ora)}">${segnoEur(ora)}</b>` : ""}</div>
       </div>` + cardMoneta(c) + cardQuantita(c) + cardGuadagniMoneta(c);
     }
     h += `<div class="nota">Dati dell'ultimo giro del bot (${hh}). ${D.g ? "Per aggiornarli tocca <b>🔄 Aggiorna</b>." : "Per aggiornarli scrivi <b>ordine</b> al bot."}${m0sk()}</div>`;
