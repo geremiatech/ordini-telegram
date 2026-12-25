@@ -17,6 +17,7 @@
     --acctx: var(--tg-theme-button-text-color, #ffffff);
     --blu: #257de0; --verde: #008a17; --arancio: #f47230; --rosso: #ec4647;
   }
+  :root.scuro { --blu: #5aa7f0; --verde: #4cc764; --arancio: #f58b52; --rosso: #ff7b7b; }   /* tema scuro di Telegram */
   * { box-sizing: border-box; }
   body { margin: 0; padding: 14px 16px 96px; background: var(--bg); color: var(--tx);
          font: 15px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
@@ -87,8 +88,34 @@
   .tot td { padding: 3px 0; } .tot td:last-child { text-align: right; }
   .altri { width: 100%; margin-top: 8px; padding: 7px; border: 1px solid var(--hint); border-radius: 10px;
            background: transparent; color: var(--tx); font: 13px inherit; font-family: inherit; }
-  .filtro button { padding: 9px 0; font-size: 13px; }
-  .filtro .altre { flex: 1.4; }
+  .wTab button { font-size: 13px; padding: 9px 0; }
+  #vWallet .piccolo, #vWallet .gu, #vWallet .tag { font-size: 13px; }
+  .wGrande { font-size: 30px; font-weight: 700; line-height: 1.25; font-variant-numeric: tabular-nums; }
+  .due { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 14px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--bg); }
+  .due b { display: block; font-size: 16px; font-variant-numeric: tabular-nums; }
+  .mon { display: block; width: 100%; padding: 12px 0; border: 0; border-top: 1px solid var(--bg); background: none; color: var(--tx);
+         text-align: left; font: inherit; font-variant-numeric: tabular-nums; }
+  .mon > span { display: flex; align-items: center; gap: 10px; }
+  .mon .sigla { flex: none; width: 46px; height: 36px; border-radius: 10px; background: var(--bg); display: grid; place-items: center; font-size: 13px; font-weight: 700; }
+  .mon .val { flex: 1; } .mon .gua { text-align: right; } .mon b { font-size: 16px; }
+  .mon small { display: block; font-size: 13px; color: var(--hint); }
+  .mon .linea { display: block; position: relative; height: 26px; margin: 8px 8px 0; }
+  .linea i { position: absolute; top: 11px; left: 0; right: 0; height: 4px; border-radius: 2px; background: var(--bg); }
+  .linea u { position: absolute; top: 5px; width: 16px; margin-left: -8px; text-align: center; text-decoration: none; font-size: 13px; line-height: 16px; }
+  .linea em { position: absolute; top: 1px; left: 50%; width: 4px; height: 24px; margin-left: -2px; border-radius: 2px; background: var(--tx); }
+  .mon .estremi { justify-content: space-between; font-size: 13px; color: var(--hint); }
+  .so { display: flex; align-items: center; gap: 10px; padding: 9px 0 9px 12px; border-left: 3px solid; font-variant-numeric: tabular-nums; }
+  .so .cosa { flex: 1; }
+  .prezzoOra { display: flex; justify-content: space-between; margin: 2px 0; padding: 8px 12px; border-radius: 9px; background: var(--tx); color: var(--bg);
+               font-weight: 600; font-variant-numeric: tabular-nums; }
+  .indietro { border: 0; background: none; color: var(--acc); padding: 4px 0 12px; font: 600 15px inherit; font-family: inherit; }
+  .altreW { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-top: 12px; border-top: 1px solid var(--bg); }
+  .sez { border-top: 1px solid var(--bg); margin-top: 10px; }
+  .sez + .sez { margin-top: 0; }
+  .sez summary { display: flex; justify-content: space-between; gap: 8px; padding: 12px 0; font-weight: 600; cursor: pointer; list-style: none; }
+  .sez summary::-webkit-details-marker { display: none; }
+  .sez summary span { margin-left: auto; font-weight: 400; color: var(--hint); font-variant-numeric: tabular-nums; }
+  .sez summary::after { content: "▾"; color: var(--hint); } .sez[open] summary::after { content: "▴"; }
   .menuAltre { display: flex; gap: 6px; margin: -6px 0 12px; padding: 6px; background: var(--sec); border-radius: 12px; }
   .menuAltre button { flex: 1; padding: 8px 0; border: 0; border-radius: 9px; background: var(--bg); color: var(--tx);
                       font: 600 13px inherit; font-family: inherit; }
@@ -151,6 +178,8 @@
 (async function () {
   const tg = window.Telegram && window.Telegram.WebApp;
   if (tg) { tg.ready(); tg.expand(); }
+  const tema = () => document.documentElement.classList.toggle("scuro", !!tg && tg.colorScheme === "dark");
+  tema(); if (tg && tg.onEvent) tg.onEvent("themeChanged", tema);
 
   // Il telefono può tenere in memoria la pagina vecchia (10 minuti): all'avvio si controlla se online c'è una
   // versione nuova e in quel caso si ricarica, una volta sola e solo se non si è ancora toccato nulla.
@@ -451,9 +480,9 @@
   if (tg && tg.MainButton) tg.MainButton.onClick(invia);
 
   // ---------------------------------------------------------------- Wallet
-  // In alto il filtro per moneta. "Tutte": valore, andamento (versato netto con depositi e prelievi,
-  // guadagni/perdite realizzati cumulati), cassa e monete. Una moneta: il suo valore, i suoi ordini e,
-  // sotto, i suoi guadagni/perdite realizzati cumulati.
+  // Quattro schede. Riepilogo: valore del conto e monete, ognuna con la linea dei prezzi (dove sono gli ordini rispetto
+  // al prezzo di ora); toccando una moneta si apre la sua pagina. Ordini: tutti, dal più vicino. Andamento: il grafico
+  // complessivo. Diario: giorno per giorno. Arancio = vendita, blu = acquisto; verde e rosso solo guadagno e perdita.
   const pc = (x, d = 1) => (x >= 0 ? "+" : "−") + num(Math.abs(x) * 100, d) + "%";
   const segnoEur = x => (x >= 0 ? "+" : "−") + eur(Math.abs(x));
   const colSegno = x => x > 0 ? "var(--verde)" : x < 0 ? "var(--rosso)" : "var(--hint)";
@@ -462,10 +491,10 @@
   }
   let H = null;                                          // storia del Wallet: arriva da storico.bin (costruisciStorico)
   const movFiltro = { d: true, p: true, t: true, g: true };   // depositi, prelievi, trasferimenti, linea guadagni
-  let movTutti = false;
   const NOMI_MOV = { d: "Deposito", p: "Prelievo", t: "Cripto trasferite a Revolut X" };
   const WSCALE = [["1M", 30], ["3M", 91], ["6M", 183], ["1A", 365], ["Tutto", 0]];
-  let wcoin = "tot", wscala = "Tutto", menuAltre = false;
+  let wtab = "r", wcoin = "tot", wscala = "Tutto", wgraf = "q";
+  const aperte = { mov: true };                          // sezioni aperte del Diario
   const giorno = th => { const d = new Date(th * 3600000);
     return String(d.getDate()).padStart(2, "0") + "/" + String(d.getMonth() + 1).padStart(2, "0") + "/" + String(d.getFullYear()).slice(2); };
 
@@ -570,6 +599,7 @@
       <div class="piccolo" style="margin-top:6px"><span style="color:var(--blu)">━</span> valore del Wallet (euro + cripto) ·
         <span style="color:var(--hint)">┅</span> versato netto (depositi − prelievi)${movFiltro.g ? ` · <span style="color:var(--arancio)">━</span> guadagni/perdite realizzati, cumulati` : ""}</div>
       ${fonte()}
+      ${S ? `<button class="altri" id="bDiario"></button>` : ""}
     </div>`;
   }
   function cardGuadagniMoneta(c) {
@@ -604,20 +634,43 @@
       ${fonte()}
     </div>`;
   }
-  function cardMoneta(c) {
-    const m = D.m[c], ord = m.o || [];
-    let h = `<div class="card"><div class="lab">Ordini aperti ${c}</div><div style="margin-top:2px">`;
-    if (!ord.length) h += `<div class="piccolo">nessun ordine aperto</div>`;
-    ord.forEach((o, i) => {
-      const [lato, pr, e, tipo, vid, q, pa] = o, acq = lato === "B";
-      const tag = o.inviato ? "⏳ inviato" : o.annullo ? "⏳ annullo inviato" : { m: "✋ tuo", a: "🎯 automatico", r: "🔁 ricompra", e: "📱 dall'app" }[tipo];
-      const g = acq || !pa ? null : q * (pr * 0.9991 - pa);
-      h += `<div class="ord"><span class="pt" style="background:${acq ? "var(--verde)" : "var(--rosso)"}"></span>
-        <span class="cosa">${acq ? "compra" : "vende"} ${eur(e)} a ${prz(pr)}<span class="tag">${tag}</span>${
-          g === null ? "" : `<span class="gu">se eseguito <b style="color:${colSegno(g)}">${segnoEur(g)}</b></span>`}</span>
-        <span class="dist">${pc(pr / m.p - 1)}</span>${vid && !o.annullo ? `<button class="vendi" data-c="${c}" data-i="${i}">Annulla</button>` : ""}</div>`;
-    });
-    return h + `</div><div style="display:flex;gap:8px"><button class="nuovo" data-c="${c}" data-l="B">🛒 Compra ${c}</button><button class="nuovo" data-c="${c}" data-l="S">💶 Vendi ${c}</button></div></div>`;
+  function rigaOrdine(c, i, nome) {
+    const m = D.m[c], o = m.o[i], [lato, pr, e, tipo, vid, q, pa] = o, acq = lato === "B";
+    const tag = o.inviato ? "⏳ inviato" : o.annullo ? "⏳ annullo inviato" : { m: "✋ tuo", a: "🎯 automatico", r: "🔁 ricompra", e: "📱 dall'app" }[tipo];
+    const g = acq || !pa ? null : q * (pr * 0.9991 - pa);
+    return `<div class="so" style="border-color:${acq ? "var(--blu)" : "var(--arancio)"}"><span class="cosa">
+        <b>${nome ? c + " · " : ""}${acq ? "↓ compra" : "↑ vendi"} a ${prz(pr)}</b> <span class="piccolo">${pc(pr / m.p - 1)}</span>
+        <span class="gu" style="display:block;color:var(--hint)">${eur(e)} · ${tag}${g === null ? "" : `<br>guadagno <b style="color:${colSegno(g)}">${segnoEur(g)}</b>`}</span></span>
+      ${vid && !o.annullo ? `<button class="vendi" data-c="${c}" data-i="${i}">Annulla</button>` : ""}</div>`;
+  }
+  // ordini di una moneta in scala: vendite sopra, prezzo di ora in mezzo, acquisti sotto
+  function cardOrdiniMoneta(c) {
+    const m = D.m[c], idx = (m.o || []).map((o, i) => i).sort((a, b) => m.o[b][1] - m.o[a][1]);
+    const lato = l => idx.filter(i => m.o[i][0] === l).map(i => rigaOrdine(c, i)).join("");
+    const nuovo = (l, t) => `<button class="nuovo" data-c="${c}" data-l="${l}">${t} ${c}</button>`;
+    return `<div class="card"><div class="lab" style="margin-bottom:8px">Ordini aperti</div>
+      ${lato("S") || `<div class="piccolo" style="padding:0 0 8px 15px">nessuna vendita in attesa</div>`}
+      <div class="prezzoOra"><span>prezzo ora</span><span>${prz(m.p)}</span></div>
+      ${lato("B") || `<div class="piccolo" style="padding:8px 0 0 15px">nessun acquisto in attesa</div>`}
+      <div style="display:flex;gap:8px">${nuovo("B", "🛒 Compra")}${(m.q || 0) > 0 ? nuovo("S", "💶 Vendi") : ""}</div></div>`;
+  }
+  function cardOrdini() {
+    const L = Object.keys(D.m).flatMap(c => (D.m[c].o || []).map((o, i) => [c, i, Math.abs(o[1] / D.m[c].p - 1)])).sort((a, b) => a[2] - b[2]);
+    return `<div class="card"><div class="lab" style="margin-bottom:8px">${L.length ? "Dal più vicino a essere eseguito" : "Nessun ordine aperto"}</div>
+      ${L.map(([c, i]) => rigaOrdine(c, i, true)).join("")}</div>`;
+  }
+  // guadagno o perdita se si vendesse tutto adesso
+  const seVendessi = m => m.pm ? (m.q || 0) * (m.p * (1 - (m.sp || 0)) - m.pm) : 0;
+  function rigaMoneta(c) {
+    const m = D.m[c], z = (m.o || []).map(o => [o[0], o[1] / m.p - 1]), g = seVendessi(m);
+    const largo = Math.max(0.06, ...z.map(x => Math.abs(x[1])));      // la linea arriva all'ordine più lontano, almeno ±6%
+    const vicino = l => { const d = z.filter(x => x[0] === l).map(x => x[1]).sort((a, b) => Math.abs(a) - Math.abs(b)); return d.length ? pc(d[0]) : "–"; };
+    return `<button class="mon" data-c="${c}"><span><span class="sigla">${c}</span>
+        <span class="val"><b>${eur((m.q || 0) * m.p)}</b><small>prezzo ${prz(m.p)}</small></span>
+        <span class="gua"><b style="color:${colSegno(g)}">${segnoEur(g)}</b><small>${m.pm ? pc(m.p / m.pm - 1) + " sul costo" : ""}</small></span><span style="color:var(--hint)">›</span></span>
+      ${z.length ? `<span class="linea" role="img" aria-label="Ordini di ${c} rispetto al prezzo di ora"><i></i>${z.map(([l, d]) =>
+        `<u style="left:${(50 + d / largo * 48).toFixed(1)}%;color:${l === "S" ? "var(--arancio)" : "var(--blu)"}">${l === "S" ? "▲" : "▼"}</u>`).join("")}<em></em></span>
+      <span class="estremi"><span>▼ compra ${vicino("B")}</span><span>▲ vende ${vicino("S")}</span></span>` : ""}</button>`;
   }
 
   // ---------------------------------------------------------------- storico giorno per giorno ("plancia")
@@ -756,18 +809,16 @@
         <button id="gN" title="Giorno successivo">▶</button><button id="gNm" title="Giorno con movimenti successivo">⏭</button>
       </div>
       <input type="date" id="gPick" min="${isoG(0)}" max="${isoG(S.N - 1)}" value="${isoG(i)}" aria-label="Scegli il giorno">
-      <div class="piccolo" style="margin-top:2px">Tocca il grafico per scegliere il giorno.</div>
       <div class="kpis">
         ${kpi("Saldo totale", eur(tot), "euro + valore cripto")}
+        ${kpi("Realizzato " + y + " a oggi", conSegno(ytd), tasse)}
+      </div>`;
+    const sez = (k, titolo, valore, dentro) => `<details class="sez" data-s="${k}"${aperte[k] ? " open" : ""}><summary>${titolo}<span>${valore}</span></summary><div>${dentro}</div></details>`;
+    let righe = `<div class="kpis" style="margin:0 0 8px">
         ${kpi("Euro sul conto", eur(S.eur[i]), dopo ? "conto Revolut X" : "Wallet + Spot")}
         ${kpi("Valore cripto", eur(crip), "costo fiscale " + eur(costo))}
         ${kpi("Plus/minus latente", conSegno(lat), "valore cripto − costo")}
-        ${kpi("Realizzato " + y + " a oggi", conSegno(ytd), tasse)}
-        ${kpi("Versato netto", eur(netto), "versato " + eur(S.dep[i]) + " · prelevato " + eur(S.wd[i]))}
-        ${kpi("Risultato complessivo", conSegno(tot - netto), "saldo − versato netto")}
-      </div>
-      <div class="lab" style="margin-top:12px">Portafoglio a fine giornata</div>`;
-    let righe = "";
+      </div>`;
     S.C.forEach((c, k) => {
       const qn = S.q[i][k], p = S.px[i][k], v = qn * p, cb = S.cost[i][k];
       if (Math.abs(v) < 0.005 && Math.abs(cb) < 0.005) return;      // residui trascurabili
@@ -777,34 +828,38 @@
         <span class="medio">${eur(v)}</span></div>`;
     });
     righe += `<div class="ord"><span class="cosa"><b>EUR</b><span class="gu">peso ${tot > 0 ? num(100 * S.eur[i] / tot, 1) + "%" : "–"}</span></span><span class="medio">${eur(S.eur[i])}</span></div>`;
-    h += righe + `<div class="ord"><span class="cosa"><b>Totale</b><span class="gu">costo ${eur(costo)} · latente ${conSegno(lat)}</span></span><span class="medio">${eur(tot)}</span></div>`;
+    righe += `<div class="ord"><span class="cosa"><b>Totale</b><span class="gu">costo ${eur(costo)} · latente ${conSegno(lat)}</span></span><span class="medio">${eur(tot)}</span></div>`;
     // anno fiscale
     let fr = "";
     S.C.forEach((c, k) => { if (Math.abs(ytdC[k]) >= 0.005) fr += `<tr><td>${c}</td><td>${conSegno(ytdC[k])}</td><td>${Math.abs(S.realC[i][k]) >= 0.005 ? conSegno(S.realC[i][k]) : ""}</td></tr>`; });
-    h += `<div class="lab" style="margin-top:12px">Anno fiscale ${y} – realizzato fino a questo giorno</div>
+    const fisco = `<div class="piccolo">Realizzato fino a questo giorno</div>
       <table class="tot fisc"><tr><th>Moneta</th><th>Da inizio anno</th><th>Di cui oggi</th></tr>
       ${fr || `<tr><td colspan="3" class="piccolo">Nessuna vendita finora in questo anno.</td></tr>`}
       <tr><td><b>Totale</b></td><td>${conSegno(ytd)}</td><td>${Math.abs(S.realG[i]) >= 0.005 ? conSegno(S.realG[i]) : ""}</td></tr></table>
       <div class="piccolo" style="margin-top:4px">${rg.t} Stima con il costo medio.</div>`;
     // movimenti del giorno
     const lista = S.ev[i];
-    h += `<div class="lab" style="margin-top:12px">Movimenti del giorno${lista.length ? ` (${lista.length})` : ""}</div>`;
-    if (!lista.length) h += `<div class="piccolo">Nessun movimento in questo giorno.</div>`;
+    let mov = "";
+    if (!lista.length) mov += `<div class="piccolo">Nessun movimento in questo giorno.</div>`;
     lista.forEach(x => {
       const eurx = x.c === "EUR";
-      h += `<div class="ord"><span class="cosa">${x.ora} · ${x.tipo.toLowerCase()}
-        <span class="gu">${eurx ? "" : `${qta(Math.abs(x.q))} ${x.c}${x.p ? " a " + prz(x.p) : ""}`}${x.comm ? ` · commissione ${eur(x.comm)}` : ""}${x.nota ? ` · ${x.nota}` : ""}</span></span>
+      mov += `<div class="ord"><span class="cosa">${x.ora} · ${x.tipo.toLowerCase()}${eurx ? "" : " " + x.c}
+        <span class="gu">${[eurx ? "" : `${qta(Math.abs(x.q))} ${x.c}${x.p ? " a " + prz(x.p) : ""}`, x.comm ? `commissione ${eur(x.comm)}` : "", x.nota].filter(Boolean).join(" · ")}</span></span>
         <span class="medio">${eurx ? segnoEur(x.q) : x.tot ? eur(x.tot) : ""}</span></div>`;
     });
     // totali
     let giorniMov = 0; for (let j = 0; j <= i; j++) if (S.ev[j].length) giorniMov++;
     let realTot = 0; for (let j = 0; j <= i; j++) realTot += S.realG[j];
-    h += `<div class="lab" style="margin-top:12px">Totali dall'apertura del conto</div>
-      <table class="tot"><tr><td>Versato</td><td>${eur(S.dep[i])}</td></tr><tr><td>Prelevato verso banca/carta</td><td>${eur(S.wd[i])}</td></tr>
+    const totali = `<div class="kpis" style="margin:0 0 8px">
+        ${kpi("Versato netto", eur(netto), "versato − prelevato")}
+        ${kpi("Risultato complessivo", conSegno(tot - netto), "saldo − versato netto")}
+      </div><table class="tot"><tr><td>Versato</td><td>${eur(S.dep[i])}</td></tr><tr><td>Prelevato verso banca/carta</td><td>${eur(S.wd[i])}</td></tr>
       <tr><td>Commissioni di trading pagate</td><td>${eur(S.fee[i])}</td></tr>
       <tr><td>Plus/minusvalenze realizzate</td><td>${conSegno(realTot)}</td></tr>
       <tr><td>Giorni con movimenti fino a oggi</td><td>${giorniMov}</td></tr></table>`;
-    el.innerHTML = h;
+    el.innerHTML = h + sez("mov", "Movimenti del giorno", lista.length, mov) + sez("por", "Portafoglio a fine giornata", eur(tot), righe) +
+      sez("tax", "Anno fiscale " + y, segnoEur(ytd), fisco) + sez("tot", "Totali dall'apertura", "", totali);
+    [...el.querySelectorAll("details")].forEach(d => d.ontoggle = () => { aperte[d.dataset.s] = d.open; });
     const vai = j => { selDay = Math.max(0, Math.min(S.N - 1, j)); renderGiorno(); segnaGiorno(); };
     $("gP").onclick = () => vai(selDay - 1); $("gN").onclick = () => vai(selDay + 1);
     $("gPm").onclick = () => { for (let j = selDay - 1; j >= 0; j--) if (S.ev[j].length) return vai(j); };
@@ -813,6 +868,7 @@
   }
   let pAnd = null;
   function segnaGiorno() {
+    if ($("bDiario") && S) $("bDiario").textContent = `📅 Apri ${GIORNI[dataDi(selDay).getUTCDay()]} ${fmtG(selDay)} nel Diario`;
     const svg = $("gA"); if (!svg || !pAnd || !S) return;
     const l = svg.querySelector(".selg"); if (!l) return;
     const x = pAnd.X(H.t[selDay]);
@@ -820,54 +876,64 @@
     l.setAttribute("visibility", x >= 0 && x <= pAnd.W ? "visible" : "hidden");
   }
 
-  const m0sk = () => { const x = wcoin !== "tot" && D.m[wcoin]; return x && x.sk > 0 ? `<br>In staking: ${qta(x.sk)} ${wcoin} (non vendibili finché non li sblocchi).` : ""; };
+  function cardConto(hh) {
+    const W = D.w || {}, imp = W.imp || 0, lib = Math.max(0, (W.tot || 0) - imp), qImp = W.tot ? imp / W.tot : 0;
+    const ris = H ? (W.val || 0) - H.v[H.v.length - 1] : null, vend = Object.values(D.m).reduce((n, m) => n + seVendessi(m), 0);
+    return `<div class="card">
+      <div class="riga"><span class="lab">Valore del conto Revolut X</span><span class="piccolo">dati delle ${hh}</span></div>
+      <div class="wGrande">${eur(W.val || 0)}</div>
+      <div class="piccolo">ordini veri ${D.on ? "🟢 accesi" : "🔴 spenti"}</div>
+      <div class="due">
+        <div><span class="lab">Risultato complessivo</span>${ris === null ? "<b>–</b>" : conSegno(ris)}</div>
+        <div><span class="lab">Se vendessi tutto ora</span>${conSegno(vend)}</div>
+        <div><span class="lab">Euro liberi</span><b>${eur(lib)}</b></div>
+        <div><span class="lab">Impegnati in acquisti</span><b>${eur(imp)}</b></div>
+      </div>
+      <div class="barra" role="img" aria-label="Euro impegnati e liberi">
+        <i style="width:${(qImp * 100).toFixed(1)}%;background:var(--blu)"></i><i style="flex:1;background:var(--verde)"></i></div>
+      <div class="piccolo"><span style="color:var(--blu)">■</span> impegnati · <span style="color:var(--verde)">■</span> liberi · in tutto ${eur(W.tot || 0)}</div>
+    </div>`;
+  }
+  function cardMonete(altre) {
+    return `<div class="card"><div class="riga" style="margin-bottom:8px"><span class="lab">Le tue monete</span><span class="lab">se vendessi ora</span></div>
+      ${monete.filter(inConto).map(rigaMoneta).join("")}
+      ${altre.length ? `<div class="altreW"><span class="lab">Altre</span>${altre.map(c => `<button class="chip on apri" data-c="${c}">${c}</button>`).join("")}</div>` : ""}</div>`;
+  }
+  function cardUnaMoneta(c, hh) {
+    const m = D.m[c], u = H && H.u && H.u[c];
+    if (!m) return `<div class="card"><div class="lab">${c}</div><div class="medio" style="margin-top:2px">Non più posseduta</div>
+      <div class="piccolo">compare solo nello storico${u ? ` · ultimo movimento il ${giorno(u)}` : ""}</div></div>`;
+    return `<div class="card">
+      <div class="riga"><span class="lab">Valore ${c}</span><span class="piccolo">dati delle ${hh}</span></div>
+      <div class="wGrande">${eur((m.q || 0) * m.p)}</div>
+      <div class="piccolo">${inConto(c) ? `${qta(m.q || 0)} ${c}` : "Non più posseduta"}${m.sk > 0 ? ` · di cui ${qta(m.sk)} in staking, non vendibili finché non li sblocchi` : ""}</div>
+      ${m.pm ? `<div class="due"><div><span class="lab">Costo medio</span><b>${prz(m.pm)}</b><span class="piccolo">prezzo ${pc(m.p / m.pm - 1)}</span></div>
+        <div><span class="lab">Se vendessi tutto ora</span>${conSegno(seVendessi(m))}</div></div>` : ""}</div>`;
+  }
+  // un solo grafico per moneta, con due pulsanti: quantità posseduta o guadagni realizzati
+  function cardGrafico(c) {
+    const b = (k, t) => `<button class="wgr${wgraf === k ? " on" : ""}" data-k="${k}">${t}</button>`;
+    return (wgraf === "q" ? cardQuantita(c) : cardGuadagniMoneta(c))
+      .replace('<div class="card">', `<div class="card"><div class="scale" style="margin:0 0 10px">${b("q", "Quantità")}${b("g", "Guadagni")}</div>`);
+  }
   function wallet() {
-    const W = D.w || {}, ore = new Date(D.t * 1000);
-    const hh = String(ore.getHours()).padStart(2, "0") + ":" + String(ore.getMinutes()).padStart(2, "0");
-    // filtro: le monete possedute e poi quelle vendute del tutto (seguite dal bot o presenti solo nello storico)
-    const vendute = monete.filter(c => !inConto(c)).concat(H && H.g ? Object.keys(H.g).filter(c => c !== "tot" && !D.m[c]) : []);
-    // in riga Tutte e le monete possedute; le altre nel menu "Altre"
-    const altraScelta = vendute.includes(wcoin);
-    let h = `<div class="monete filtro" id="wfiltro">` + ["tot"].concat(monete.filter(inConto)).map(c =>
-      `<button data-c="${c}" class="${c === wcoin ? "on" : ""}">${c === "tot" ? "Tutte" : c}</button>`).join("") +
-      (vendute.length ? `<button data-c="altre" class="altre${altraScelta ? " on" : ""}" aria-expanded="${menuAltre}">${altraScelta ? wcoin : "Altre"} ${menuAltre ? "▴" : "▾"}</button>` : "") + `</div>`;
-    if (menuAltre && vendute.length)
-      h += `<div class="menuAltre" id="wAltre">` + vendute.map(c => `<button data-c="${c}" class="${c === wcoin ? "on" : ""}">${c}</button>`).join("") + `</div>`;
-    if (wcoin === "tot") {
-      const lib = Math.max(0, (W.tot || 0) - (W.imp || 0)), qImp = W.tot ? (W.imp || 0) / W.tot : 0;
-      const nOrd = Object.values(D.m).reduce((n, m) => n + (m.o || []).length, 0);
-      h += `<div class="card">
-        <div class="riga"><span class="lab">Valore del conto Revolut X</span><span class="piccolo">dati delle ${hh}</span></div>
-        <div class="grande">${eur(W.val || 0)}</div>
-        <div class="piccolo">ordini aperti ${nOrd} · ordini veri ${D.on ? "🟢 accesi" : "🔴 spenti"}</div>
-      </div>` + cardAndamento() + cardGiorno() + `
-      <div class="card">
-        <div class="riga"><span class="lab">Euro sul conto</span><span class="medio">${eur(W.tot || 0)}</span></div>
-        <div class="barra" role="img" aria-label="Euro impegnati e liberi">
-          <i style="width:${(qImp * 100).toFixed(1)}%;background:var(--arancio)"></i><i style="flex:1;background:var(--verde)"></i></div>
-        <div class="riga piccolo"><span><span style="color:var(--arancio)">■</span> impegnati negli acquisti ${eur(W.imp || 0)}</span>
-          <span><span style="color:var(--verde)">■</span> liberi ${eur(lib)}</span></div>
-      </div>`;
-    } else if (!D.m[wcoin]) {
-      const c = wcoin, u = H.u && H.u[c];
-      h += `<div class="card">
-        <div class="lab">${c}</div>
-        <div class="medio" style="margin-top:2px">Non più posseduta</div>
-        <div class="piccolo">compare solo nello storico${u ? ` · ultimo movimento il ${giorno(u)}` : ""}</div>
-      </div>` + cardQuantita(c) + cardGuadagniMoneta(c);
-    } else {
-      const c = wcoin, m = D.m[c], val = (m.q || 0) * m.p;
-      const ora = m.pm ? (m.q || 0) * (m.p * (1 - (m.sp || 0)) - m.pm) : 0;
-      h += `<div class="card">
-        <div class="riga"><span class="lab">Valore ${c}</span><span class="piccolo">dati delle ${hh}</span></div>
-        <div class="grande">${eur(val)}</div>
-        <div class="piccolo">${inConto(c) ? `${qta(m.q || 0)} ${c}` : "Non più posseduta"} · prezzo ${prz(m.p)}${m.pm ? ` · carico medio ${prz(m.pm)} (${pc(m.p / m.pm - 1, 0)})` : ""}${m.pm ? ` · se vendessi tutto ora <b style="color:${colSegno(ora)}">${segnoEur(ora)}</b>` : ""}</div>
-      </div>` + cardMoneta(c) + cardQuantita(c) + cardGuadagniMoneta(c);
-    }
-    h += `<div class="nota">Dati dell'ultimo giro del bot (${hh}). ${D.g ? "Per aggiornarli tocca <b>🔄 Aggiorna</b>." : "Per aggiornarli scrivi <b>ordine</b> al bot."}${m0sk()}</div>`;
-    $("vWallet").innerHTML = h;
+    const ore = new Date(D.t * 1000), hh = String(ore.getHours()).padStart(2, "0") + ":" + String(ore.getMinutes()).padStart(2, "0");
+    const nOrd = Object.values(D.m).reduce((n, m) => n + (m.o || []).length, 0);
+    // vendute del tutto: seguite dal bot o presenti solo nello storico
+    const altre = monete.filter(c => !inConto(c)).concat(H && H.g ? Object.keys(H.g).filter(c => c !== "tot" && !D.m[c]) : []);
+    const una = wtab === "r" && wcoin !== "tot";
+    let h = `<div class="schede wTab">` + [["r", "Riepilogo"], ["o", `Ordini ${nOrd}`], ["a", "Andamento"], ["d", "Diario"]].map(([k, t]) =>
+      `<button data-k="${k}" class="${k === wtab ? "on" : ""}">${t}</button>`).join("") + `</div>`;
+    if (una) h += `<button class="indietro" id="bIndietro">‹ Tutte le monete</button>` + cardUnaMoneta(wcoin, hh) + (D.m[wcoin] ? cardOrdiniMoneta(wcoin) : "") + cardGrafico(wcoin);
+    else if (wtab === "r") h += cardConto(hh) + cardMonete(altre);
+    else if (wtab === "o") h += cardOrdini();
+    else if (wtab === "a") h += cardAndamento();
+    else h += cardGiorno() || `<div class="card"><div class="piccolo">Storico non disponibile: controlla la connessione e riapri il Wallet.</div></div>`;
+    h += `<div class="nota">Dati dell'ultimo giro del bot (${hh}). ${D.g ? "Per aggiornarli tocca <b>🔄 Aggiorna</b>." : "Per aggiornarli scrivi <b>ordine</b> al bot."}</div>`;
+    const V = $("vWallet"), ogni = (sel, fn) => [...V.querySelectorAll(sel)].forEach(b => b.onclick = () => fn(b.dataset, b));
+    V.innerHTML = h;
     // grafici (dopo l'inserimento, per conoscere la larghezza)
-    if (H && wcoin === "tot") {
+    if (H && wtab === "a") {
       const val = H.val || H.v, serie = [{ v: val, col: "var(--blu)", area: true },
                                          { v: H.v, col: "var(--hint)", gradini: true, tratt: true, ancora: true }];
       if (movFiltro.g) serie.push({ v: H.g.tot, col: "var(--arancio)" });
@@ -875,31 +941,30 @@
       pA.assiY = true; disegnaW(pA); pAnd = pA;
       tocco(pA, "infoA", (i, ult) => `${ult ? "oggi" : giorno(H.t[i])} · valore <b>${eur(val[i])}</b> · versato <b>${eur(H.v[i])}</b>` +
         (movFiltro.g ? ` · guadagni <b style="color:${colSegno(H.g.tot[i])}">${segnoEur(H.g.tot[i])}</b>` : ""),
-        S ? i => { selDay = i; renderGiorno(); segnaGiorno(); } : null);
-      if (S) { renderGiorno(); segnaGiorno(); }
-      [...$("vWallet").querySelectorAll(".chip")].forEach(b => b.onclick = () => { movFiltro[b.dataset.k] = !movFiltro[b.dataset.k]; wallet(); });
-      if ($("bMov")) $("bMov").onclick = () => { movTutti = !movTutti; wallet(); };
-    } else if (H && H.g && H.g[wcoin]) {
-      const pC = pannello("gC", 110, [{ v: H.g[wcoin], col: "var(--arancio)" }], null, true);
-      disegnaW(pC);
+        S ? i => { selDay = i; segnaGiorno(); } : null);
+      segnaGiorno();
+      ogni(".chip", d => { movFiltro[d.k] = !movFiltro[d.k]; wallet(); });
+      if ($("bDiario")) $("bDiario").onclick = () => { wtab = "d"; wallet(); window.scrollTo(0, 0); };
+    }
+    if (wtab === "d") renderGiorno();
+    if (una && wgraf === "g" && H && H.g && H.g[wcoin]) {
+      const pC = pannello("gC", 130, [{ v: H.g[wcoin], col: "var(--arancio)" }], null, true);
+      pC.assiY = true; disegnaW(pC);
       tocco(pC, "infoC", (i, ult) => `${ult ? "oggi" : giorno(H.t[i])} · cumulati <b style="color:${colSegno(H.g[wcoin][i])}">${segnoEur(H.g[wcoin][i])}</b>`);
     }
-    const vQ = wcoin !== "tot" && serieQta(wcoin);
+    const vQ = una && wgraf === "q" && serieQta(wcoin);
     if (vQ) {
       const k = S.C.indexOf(wcoin), pQ = pannello("gQ", 130, [{ v: vQ, col: "var(--blu)", area: true, gradini: true }], null, true);
       pQ.assiY = true; pQ.fmt = v => v >= 1000 ? num(v, 0) : v ? v.toLocaleString("it-IT", { maximumSignificantDigits: 4 }) : "0";
       disegnaW(pQ);
       tocco(pQ, "infoQ", (i, ult) => `${ult ? "oggi" : giorno(H.t[i])} · <b>${qta(vQ[i])} ${wcoin}</b> · valore <b>${eur(vQ[i] * S.px[i][k])}</b>`);
     }
-    [...$("wfiltro").children].forEach(b => b.onclick = () => {
-      if (b.dataset.c === "altre") menuAltre = !menuAltre; else { wcoin = b.dataset.c; menuAltre = false; }
-      wallet();
-    });
-    if ($("wAltre")) [...$("wAltre").children].forEach(b => b.onclick = () => { wcoin = b.dataset.c; menuAltre = false; wallet(); });
-    [...$("vWallet").querySelectorAll(".wsc")].forEach(b => b.onclick = () => { wscala = b.dataset.k; wallet(); });
-    [...$("vWallet").querySelectorAll(".card[data-c]")].forEach(el => el.onclick = () => { if (wcoin === "tot") { wcoin = el.dataset.c; wallet(); window.scrollTo(0, 0); } });
-    [...$("vWallet").querySelectorAll(".nuovo")].forEach(b => b.onclick = ev => { ev.stopPropagation(); coin = b.dataset.c; latoO = b.dataset.l; mostra("o"); imposta(); });
-    [...$("vWallet").querySelectorAll(".vendi")].forEach(b => b.onclick = ev => { ev.stopPropagation(); annullaOrdine(b.dataset.c, +b.dataset.i); });
+    const apri = c => { wcoin = c; wallet(); window.scrollTo(0, 0); };
+    ogni(".wTab button", d => { wtab = d.k; wcoin = "tot"; wallet(); window.scrollTo(0, 0); });
+    ogni(".mon", d => apri(d.c)); ogni(".apri", d => apri(d.c)); ogni("#bIndietro", () => apri("tot"));
+    ogni(".wsc", d => { wscala = d.k; wallet(); }); ogni(".wgr", d => { wgraf = d.k; wallet(); });
+    ogni(".nuovo", d => { coin = d.c; latoO = d.l; mostra("o"); imposta(); });
+    ogni(".vendi", d => annullaOrdine(d.c, +d.i));
   }
 
   function annullaOrdine(c, i) {
@@ -934,7 +999,7 @@
     try { S = costruisciStorico(fileStorico); H = S.H; selDay = S.N - 1; } catch (e) { S = null; storicoNo = true; }
     if (vista === "w") wallet();
   }
-  caricaStorico().then(F => { fileStorico = F; if (F) provaStorico(); else { storicoNo = true; if (vista === "w" && wcoin !== "tot") wallet(); } });
+  caricaStorico().then(F => { fileStorico = F; if (F) provaStorico(); else { storicoNo = true; if (vista === "w") wallet(); } });
 })();
 </script>
 </body>
