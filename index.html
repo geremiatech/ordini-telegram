@@ -17,7 +17,14 @@
     --acctx: var(--tg-theme-button-text-color, #ffffff);
     --blu: #257de0; --verde: #008a17; --arancio: #f47230; --rosso: #ec4647;
   }
-  :root.scuro { --blu: #5aa7f0; --verde: #4cc764; --arancio: #f58b52; --rosso: #ff7b7b; }   /* tema scuro di Telegram */
+  :root { color-scheme: light; }
+  :root.scuro { color-scheme: dark; --blu: #5aa7f0; --verde: #4cc764; --arancio: #f58b52; --rosso: #ff7b7b; }
+  /* tema scelto con il pulsante, diverso da quello di Telegram: colori propri al posto dei suoi */
+  :root.scelto { --bg: #ffffff; --tx: #1b1b1b; --hint: #75787e; --sec: #f1f2f5; --acc: #257de0; --acctx: #ffffff; }
+  :root.scelto.scuro { --bg: #17212b; --tx: #f5f5f5; --hint: #93a1ae; --sec: #232e3c; --acc: #2f7fd1; --acctx: #ffffff; }
+  .testata { display: flex; gap: 8px; margin-bottom: 12px; }
+  .testata .schede { flex: 1; margin-bottom: 0; }
+  #bTema { flex: none; width: 46px; border: 0; border-radius: 12px; background: var(--sec); color: var(--tx); font-size: 18px; }
   * { box-sizing: border-box; }
   body { margin: 0; padding: 14px 16px 96px; background: var(--bg); color: var(--tx);
          font: 15px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
@@ -130,7 +137,7 @@
 </head>
 <body>
 <div id="app">
-  <div class="schede" id="schede"><button data-v="o">🛒 Nuovo ordine</button><button data-v="w">👛 Wallet</button></div>
+  <div class="testata"><div class="schede" id="schede"><button data-v="o">🛒 Nuovo ordine</button><button data-v="w">👛 Wallet</button></div><button id="bTema"></button></div>
   <div class="giro" id="giro"><span id="giroTesto"></span><button id="bGiro">🔄 Aggiorna</button></div>
   <div id="vWallet"></div>
   <div id="vOrdine">
@@ -178,7 +185,23 @@
 (async function () {
   const tg = window.Telegram && window.Telegram.WebApp;
   if (tg) { tg.ready(); tg.expand(); }
-  const tema = () => document.documentElement.classList.toggle("scuro", !!tg && tg.colorScheme === "dark");
+  // Tema: quello di Telegram, finché con 🌙/☀️ non se ne sceglie un altro (ricordato su questo telefono).
+  // Se la scelta torna uguale a Telegram si dimentica, e la pagina riprende a seguirlo.
+  let temaScelto = null; try { temaScelto = localStorage.getItem("tema"); } catch (e) {}
+  if (temaScelto !== "scuro" && temaScelto !== "chiaro") temaScelto = null;
+  const temaTg = () => tg && tg.colorScheme === "dark" ? "scuro" : "chiaro";
+  function tema() {
+    const t = temaScelto || temaTg(), R = document.documentElement.classList, b = document.getElementById("bTema");
+    R.toggle("scuro", t === "scuro"); R.toggle("scelto", t !== temaTg());
+    b.textContent = t === "scuro" ? "☀️" : "🌙"; b.title = t === "scuro" ? "Passa al tema chiaro" : "Passa al tema scuro"; b.setAttribute("aria-label", b.title);
+    const f = t === temaTg() ? "bg_color" : t === "scuro" ? "#17212b" : "#ffffff";       // barra di Telegram sopra la pagina
+    try { tg.setHeaderColor(f); tg.setBackgroundColor(f); } catch (e) {}
+  }
+  document.getElementById("bTema").onclick = () => {
+    const nuovo = (temaScelto || temaTg()) === "scuro" ? "chiaro" : "scuro"; temaScelto = nuovo === temaTg() ? null : nuovo;
+    try { if (temaScelto) localStorage.setItem("tema", temaScelto); else localStorage.removeItem("tema"); } catch (e) {}
+    tema();
+  };
   tema(); if (tg && tg.onEvent) tg.onEvent("themeChanged", tema);
 
   // Il telefono può tenere in memoria la pagina vecchia (10 minuti): all'avvio si controlla se online c'è una
