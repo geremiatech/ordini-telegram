@@ -361,7 +361,11 @@
     const dati = JSON.stringify(obj);
     try {
       if (D.g && D.r && tg && tg.initData && await avviaGiro({ ordine: dati, firma: tg.initData })) { fatto(); return; }
-      if (tg && tg.sendData && tg.initData !== undefined) tg.sendData(dati);   // chiude la pagina
+      if (tg && tg.sendData && tg.initData !== undefined) {
+        // metodo di riserva: funziona solo se la pagina è aperta dai pulsanti della tastiera (e la chiude)
+        try { tg.sendData(dati); }
+        catch (x) { avviso("Invio non riuscito: GitHub non risponde. Riprova tra poco.", false); }
+      }
       else alert("Apri la pagina da Telegram per inviare l'ordine.\n" + dati);
     } finally {
       inInvio = false;
