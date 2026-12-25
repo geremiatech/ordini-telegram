@@ -600,7 +600,7 @@
     if (!ord.length) h += `<div class="piccolo">nessun ordine aperto</div>`;
     ord.forEach((o, i) => {
       const [lato, pr, e, tipo, vid, q, pa] = o, acq = lato === "B";
-      const tag = o.inviato ? "⏳ inviato" : o.annullo ? "⏳ annullo inviato" : { m: "✋ tuo", a: "🎯 automatico", e: "📱 dall'app" }[tipo];
+      const tag = o.inviato ? "⏳ inviato" : o.annullo ? "⏳ annullo inviato" : { m: "✋ tuo", a: "🎯 automatico", r: "🔁 ricompra", e: "📱 dall'app" }[tipo];
       const g = acq || !pa ? null : q * (pr * 0.9991 - pa);
       h += `<div class="ord"><span class="pt" style="background:${acq ? "var(--verde)" : "var(--rosso)"}"></span>
         <span class="cosa">${acq ? "compra" : "vende"} ${eur(e)} a ${prz(pr)}<span class="tag">${tag}</span>${
@@ -895,7 +895,7 @@
   function annullaOrdine(c, i) {
     if (scaduta()) return;
     const o = D.m[c].o[i], cosa = `${o[0] === "B" ? "acquisto" : "vendita"} di ${eur(o[2])} di ${c} a ${prz(o[1])}`;
-    conferma(`Annullare l'ordine vero?\n${cosa}${o[3] === "a" ? "\nÈ una vendita automatica: non verrà rimessa da sola." : ""}`, () =>
+    conferma(`Annullare l'ordine vero?\n${cosa}${o[3] === "a" ? "\nÈ una vendita automatica: non verrà rimessa da sola." : o[3] === "r" ? "\nÈ una ricompra automatica: non verrà rimessa da sola." : ""}`, () =>
       mandaAlBot({ v: 2, a: "annulla", c: c, o: o[4], t: D.t }, () => {
         o.annullo = true; wallet(); avviso(`✓ Annullo inviato: ${cosa}. Conferma in chat tra 1–2 minuti.`, true);
       }));
