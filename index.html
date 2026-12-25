@@ -141,6 +141,7 @@
   .passi input[type=range] { flex: 1; min-width: 0; margin: 0; }
   .passi button { flex: none; width: 42px; height: 38px; border: 0; border-radius: 10px; background: var(--bg); color: var(--tx); font: 600 20px inherit; font-family: inherit; }
   .passi button:disabled { opacity: .35; }
+  .tg { display: flex; justify-content: space-between; gap: 8px; padding: 8px 0 0; margin-top: 8px; border-top: 1px solid var(--bg); font-variant-numeric: tabular-nums; }
   .linea.grande { font-size: inherit; font-weight: inherit; display: block; position: relative; height: 26px; margin: 10px 8px 0; }
   .linea .mio { top: 6px; width: 16px; height: 16px; border-radius: 8px; background: var(--lato); box-shadow: 0 0 0 3px var(--sec), 0 0 0 5px var(--lato); }
   #vWallet { display: none; }
@@ -395,6 +396,13 @@
       altre.push(pr); return { pr, su: pr / costo - 1, euro: q * pr, g: q * pr * 0.9991 - euro };
     });
   }
+  // da dove vengono le cripto che si vendono: prima gli acquisti recenti senza una vendita, poi quelle di prima
+  // (stesso ordine di scala_tranche nel bot). q = quantità, c = costo in euro
+  function provenienza(m, q) {
+    const r = { nuove: { q: 0, c: 0 }, prima: { q: 0, c: 0 } }; let resto = q;
+    for (const [ql, costo, nuova] of m.lt || []) { const x = Math.min(resto, ql), d = nuova ? r.nuove : r.prima; d.q += x; d.c += x * costo; resto -= x; if (resto <= q * 1e-6) return r; }
+    r.prima.q += resto; r.prima.c += resto * (m.pm || 0); return r;
+  }
   // la stessa linea del Wallet: prezzo di ora al centro, ordini già in attesa e (cerchio) quello che stai preparando
   function lineaOrdine(m, p) {
     const z = (m.o || []).map(o => [o[0], o[1] / m.p - 1]), d = p / m.p - 1, largo = Math.max(0.06, Math.abs(d), ...z.map(x => Math.abs(x[1])));
@@ -423,9 +431,12 @@
         `<div class="so" style="border-color:var(--arancio)"><span class="cosa"><b>↑ vendi a ${prz(x.pr)}</b> <span class="piccolo">+${num(x.su * 100, 1)}%</span>
           <span class="piccolo" style="display:block">${eur(x.euro)} · 🎯 automatico</span></span><span class="piccolo" style="text-align:right">guadagno<br><b style="font-size:15px;color:var(--verde)">${segnoEur(x.g)}</b></span></div>`).join("");
     } else {
-      const g = q * (p * 0.9991 - (m.pm || 0));
+      const { nuove, prima } = provenienza(m, q), gn = nuove.q * p * 0.9991 - nuove.c, gp = prima.q * p * 0.9991 - prima.c, g = gn + gp;
+      const quota = (x, gx, t) => `<div class="tg"><span>${t}<span class="piccolo" style="display:block">${qta(x.q)} ${coin} · pagati ${prz(x.c / x.q)}</span></span>${conSegno(gx)}</div>`;
       $("cassa").innerHTML = voce(`${coin} liberi`, qta(m.av || 0), eur((m.av || 0) * m.p)) + voce("Massimo per ordine", eur(maxEur));
-      $("dopo").innerHTML = `<div class="lab">Se la vendita viene eseguita</div><div class="due">${voce("Incassi", eur(e * 0.9991), "tolta la commissione")}<div><span class="lab">Guadagno</span><b style="color:${colSegno(g)}">${segnoEur(g)}</b><span class="piccolo">costo medio ${prz(m.pm || 0)}</span></div></div>`;
+      $("dopo").innerHTML = `<div class="lab">Se la vendita viene eseguita</div><div class="due">${voce("Incassi", eur(e * 0.9991), "tolta la commissione")}<div><span class="lab">${g < 0 ? "Perdita" : "Guadagno"}</span>${conSegno(g)}<span class="piccolo">${
+        nuove.q && prima.q ? "in tutto" : `${nuove.q ? "comprati" : "di prima, pagati"} a ${prz((nuove.c + prima.c) / q)}`}</span></div></div>` +
+        (nuove.q && prima.q ? quota(nuove, gn, "Acquisti recenti") + quota(prima, gp, `${coin} di prima`) : "");
     }
     $("dopo").style.display = max < minEur ? "none" : "block";
     $("avviso").textContent = max < minEur ? (B ? "Non ci sono euro liberi sul conto Revolut X: versali prima di comprare." :
@@ -544,7 +555,8 @@
       mandaAlBot(obj, () => {
         // l'ordine è partito: lo mostro subito nella pagina (il bot lo conferma in chat al giro)
         if (B) D.lib = Math.max(0, giu(D.lib - e * 1.001)); else m.av = Math.max(0, m.av - q);
-        const r = [l, p, e, "m", "", q, m.pm]; r.inviato = true;
+        const da = provenienza(m, q), r = [l, p, e, "m", "", q, B ? 0 : (da.nuove.c + da.prima.c) / q]; r.inviato = true;
+        if (!B) { let resto = q; m.lt = (m.lt || []).map(x => { const u = Math.min(resto, x[0]); resto -= u; return [x[0] - u, x[1], x[2]]; }).filter(x => x[0] > 1e-12); }
         m.o.push(r); m.o.sort((x, y) => y[1] - x[1]);
         imposta();
         avviso(`✓ Ordine partito: ${cosa}. Aspetta la conferma in chat tra 1–2 minuti.`, true);
