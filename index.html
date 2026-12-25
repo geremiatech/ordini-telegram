@@ -142,6 +142,7 @@
   .passi button { flex: none; width: 42px; height: 38px; border: 0; border-radius: 10px; background: var(--bg); color: var(--tx); font: 600 20px inherit; font-family: inherit; }
   .passi button:disabled { opacity: .35; }
   .tg { display: flex; justify-content: space-between; gap: 8px; padding: 8px 0 0; margin-top: 8px; border-top: 1px solid var(--bg); font-variant-numeric: tabular-nums; }
+  .scorciatoie button.on { border-color: var(--lato); box-shadow: inset 0 0 0 1px var(--lato); color: var(--lato); }
   .linea.grande { font-size: inherit; font-weight: inherit; display: block; position: relative; height: 26px; margin: 10px 8px 0; }
   .linea .mio { top: 6px; width: 16px; height: 16px; border-radius: 8px; background: var(--lato); box-shadow: 0 0 0 3px var(--sec), 0 0 0 5px var(--lato); }
   #vWallet { display: none; }
@@ -184,7 +185,7 @@
     <div class="riga"><span class="wGrande" id="importo"></span><span class="piccolo" id="quantita"></span></div>
     <div class="passi"><button id="iMeno" aria-label="Importo: 5 euro in meno">−</button><input type="range" id="sImporto" min="0" step="1" aria-label="Importo in euro"><button id="iPiu" aria-label="Importo: 5 euro in più">+</button></div>
     <div class="scorciatoie">
-      <button id="bCost">costante</button><button id="bProp">📈 proporzionale</button>
+      <button id="bCost">costante</button><button id="bProp">📈 proporzionale</button><button id="bAcq" style="display:none"></button>
     </div>
     <div class="due" id="cassa"></div>
     <div class="avviso" id="avviso"></div>
@@ -353,8 +354,8 @@
   }
 
   // I cursori scorrono elenchi di valori tondi: prezzi a passi di circa l'1% (BTC 500 €, ETH 20 €, …) e importi di 5 € in 5 €.
-  const PASSO_E = 5, a5 = e => Math.max(PASSO_E, Math.round(e / PASSO_E) * PASSO_E);
-  let selP = null, selE = PASSO_E;                         // scelte: prezzo (null = subito) e importo (Infinity = massimo)
+  const ACQ = "acquisto", PASSO_E = 5, a5 = e => Math.max(PASSO_E, Math.round(e / PASSO_E) * PASSO_E);
+  let selP = null, selE = PASSO_E;                         // scelte: prezzo (null = subito) e importo (Infinity = massimo, ACQ = quantità dell'ultimo acquisto)
   function passo(p) {
     const x = p * 0.01, k = 10 ** Math.floor(Math.log10(x)), lontano = v => Math.abs(Math.log(v / x));
     return [1, 2, 5, 10].map(n => n * k).reduce((a, b) => lontano(b) < lontano(a) ? b : a);
@@ -373,14 +374,25 @@
     if (!L.length || (tutto && max > L[L.length - 1])) L.push(Math.max(minEur, max));
     return L;
   }
+  // ultimo acquisto senza una vendita: quantità esatta (le parti dello stesso acquisto hanno lo stesso costo)
+  function ultimoAcquisto(m) {
+    const L = m.lt || []; if (latoO !== "S" || !L.length || !L[0][2]) return 0;
+    let q = 0; for (const x of L) { if (!x[2] || Math.abs(x[1] / L[0][1] - 1) > 1e-6) break; q += x[0]; }
+    q = Math.min(+q.toPrecision(10), m.av || 0); return q * m.p >= minEur ? q : 0;
+  }
   function stato() {
     // selP null = "subito": il prezzo attuale è a metà tra chi compra e chi vende, quindi si accetta la differenza (m.sp)
     // più lo 0,2%; Revolut X esegue comunque al miglior prezzo disponibile, mai peggio di questo limite
     const m = D.m[coin], dist = selP === null ? 0 : selP / m.p - 1;
     const p = selP === null ? arrot(m.p * (1 + (latoO === "B" ? 1 : -1) * ((m.sp || 0) + 0.002)), dec(m.p) + 1) : selP;
-    const max = massimo(p), L = importi(p), iE = selE === Infinity ? L.length - 1 : L.reduce((a, e, i) => Math.abs(e - selE) < Math.abs(L[a] - selE) ? i : a, 0), e = L[iE];
+    const max = massimo(p), L = importi(p), iE = selE === Infinity || selE === ACQ ? L.length - 1 : L.reduce((a, e, i) => Math.abs(e - selE) < Math.abs(L[a] - selE) ? i : a, 0), e = L[iE];
     // vendita di tutto il disponibile: la quantità esatta, senza resti di arrotondamento
     const q = latoO === "S" && e >= giu((m.av || 0) * p) ? m.av : e / p;
+    const acq = selE === ACQ ? ultimoAcquisto(m) : 0;
+    if (acq) {                                             // quantità fissa: cambia l'importo, non la quantità
+      const qa = Math.min(acq, maxEur / p), ea = arrot(qa * p, 2), vicino = L.reduce((a, x, i) => Math.abs(x - ea) < Math.abs(L[a] - ea) ? i : a, 0);
+      return { m, dist, p, e: ea, q: qa, max, L, iE: vicino, acq: true, ok: max >= minEur && ea >= minEur && !!D.on };
+    }
     return { m, dist, p, e, q, max, L, iE, ok: max >= minEur && !!D.on };
   }
   const fattore = d => Math.min(D.x || 3, 1 + (D.kp || 10) * Math.abs(d));
@@ -414,7 +426,7 @@
 
   function aggiorna() {
     if (vista !== "o") return;
-    const { m, dist, p, e, q, max, L, iE, ok } = stato(), B = latoO === "B", LP = livelli(), iP = LP.indexOf(selP);
+    const { m, dist, p, e, q, max, L, iE, ok, acq } = stato(), B = latoO === "B", LP = livelli(), iP = LP.indexOf(selP);
     $("sPrezzo").max = LP.length - 1; $("sPrezzo").value = iP; $("pMeno").disabled = iP <= 0; $("pPiu").disabled = iP >= LP.length - 1;
     $("sImporto").max = L.length - 1; $("sImporto").value = iE; $("iMeno").disabled = iE <= 0; $("iPiu").disabled = iE >= L.length - 1;
     $("prezzo").textContent = prz(p);
@@ -422,6 +434,8 @@
     $("importo").textContent = eur(e);
     $("quantita").textContent = "≈ " + qta(q) + " " + coin;
     $("bProp").textContent = B ? `📈 proporz. ${eur(Math.min(Math.max(max, 0), a5((m.tr || minEur) * fattore(dist))))}` : massimo(m.p) < maxEur ? "tutto" : "massimo";
+    const ult = ultimoAcquisto(m);
+    $("bAcq").style.display = ult ? "" : "none"; $("bAcq").classList.toggle("on", !!acq); $("bAcq").textContent = `🛒 ultimo acquisto · ${qta(ult)} ${coin}`;
     $("linO").innerHTML = lineaOrdine(m, p);
     const voce = (t, v, sotto) => `<div><span class="lab">${t}</span><b>${v}</b>${sotto ? `<span class="piccolo">${sotto}</span>` : ""}</div>`;
     if (B) {
@@ -573,6 +587,7 @@
   $("bSubito").onclick = () => { selP = null; aggiorna(); };
   $("bCost").onclick = () => { const { m, max } = stato(); selE = latoO === "B" ? a5(m.tr || PASSO_E) : a5(max / 2); aggiorna(); };
   $("bProp").onclick = () => { const { m, dist } = stato(); selE = latoO === "B" ? a5((m.tr || minEur) * fattore(dist)) : Infinity; aggiorna(); };
+  $("bAcq").onclick = () => { selE = ACQ; aggiorna(); };
   $("invia").onclick = invia;
   if (tg && tg.MainButton) tg.MainButton.onClick(invia);
 
