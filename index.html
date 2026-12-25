@@ -147,6 +147,18 @@
   const tg = window.Telegram && window.Telegram.WebApp;
   if (tg) { tg.ready(); tg.expand(); }
 
+  // Il telefono può tenere in memoria la pagina vecchia (10 minuti): all'avvio si controlla se online c'è una
+  // versione nuova e in quel caso si ricarica, una volta sola e solo se non si è ancora toccato nulla.
+  // La versione (impronta del file) la scrive la pubblicazione, .github/workflows/pagina.yml.
+  const VER = "__VER__";
+  let toccata = false;
+  addEventListener("pointerdown", () => { toccata = true; }, { once: true });
+  if (!VER.startsWith("__")) fetch(location.pathname, { cache: "reload" }).then(r => r.ok ? r.text() : "").then(x => {
+    const nuova = (x.match(/const VER = "([0-9a-f]+)"/) || [])[1];
+    if (!nuova || nuova === VER || toccata || sessionStorage.getItem("ricaricata") === nuova) return;
+    sessionStorage.setItem("ricaricata", nuova); location.reload();
+  }).catch(() => {});
+
   // I dati arrivano dal bot nella parte del link dopo "#" (non viene inviata al server).
   // z= : gli stessi dati compressi (deflate), per far stare nel link anche lo storico del Wallet.
   async function leggiDati() {
