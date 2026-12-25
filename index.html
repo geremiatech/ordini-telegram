@@ -459,11 +459,11 @@
     if (!isFinite(lo)) { lo = 0; hi = 1; }
     if (hi - lo < 1e-9) { hi += 1; lo -= 1; }
     const Y = v => pad + (hi - v) / (hi - lo) * (Hh - 2 * pad);
-    let h = "";
+    let h = "", scritte = "";
     if (p.assiY) {                                    // tre righe di riferimento con l'importo
       [lo, (lo + hi) / 2, hi].forEach((v, j) => {
-        h += `<line x1="0" x2="${W}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--bg)" stroke-width="1"/>` +
-             `<text x="2" y="${j === 2 ? Y(v) + 11 : Y(v) - 3}" font-size="10" fill="var(--hint)">${num(v, 0)} €</text>`;
+        h += `<line x1="0" x2="${W}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--bg)" stroke-width="1"/>`;
+        scritte += `<text x="2" y="${j === 2 ? Y(v) + 11 : Y(v) - 3}" font-size="10" fill="var(--hint)" stroke="var(--sec)" stroke-width="3" paint-order="stroke">${p.fmt ? p.fmt(v) : num(v, 0) + " €"}</text>`;
       });
     }
     if (p.zero) h += `<line x1="0" x2="${W}" y1="${Y(0)}" y2="${Y(0)}" stroke="var(--hint)" stroke-width="1" stroke-dasharray="3 3"/>`;
@@ -476,6 +476,7 @@
       if (s.area) h += `<path d="${d}V${Hh}H${X(H.t[0]).toFixed(1)}Z" fill="${s.col}" opacity=".12"/>`;
       h += `<path d="${d}" fill="none" stroke="${s.col}" stroke-width="2" stroke-linejoin="round"${s.tratt ? ' stroke-dasharray="5 3"' : ""}/>`;
     });
+    h += scritte;                                     // sopra le linee, con un alone per restare leggibili
     const anc = p.serie.find(s => s.ancora) || p.serie[0];
     p.marc.forEach(([t, e, k, sim]) => {
       if (t < p.x0 || t > p.x1 || !movFiltro[k]) return;
@@ -572,6 +573,24 @@
       ${fonte()}
     </div>`;
   }
+  // quantità posseduta giorno per giorno (solo dallo storico cifrato, S); i resti di arrotondamento valgono zero
+  const serieQta = c => { const k = S ? S.C.indexOf(c) : -1; return k < 0 ? null : S.q.map(x => Math.abs(x[k]) < 1e-9 ? 0 : x[k]); };
+  function cardQuantita(c) {
+    const v = serieQta(c), tit = `Quantità posseduta ${c}`;
+    if (!v) return `<div class="card"><div class="lab">${tit}</div><div class="piccolo" style="margin-top:4px">${
+      S ? `Nessun movimento di ${c} nello storico.` : D.k ? (storicoNo ? "Storico non disponibile: controlla la connessione e riapri il Wallet." : "Carico lo storico…")
+        : "Per vedere lo storico apri il Wallet dal pulsante <b>👛 Wallet</b> della chat."}</div></div>`;
+    const [x0, x1] = finestra();
+    return `<div class="card">
+      <div class="riga"><span class="lab">${tit}</span><span class="piccolo">${giorno(x0)} – ${giorno(x1)}</span></div>
+      <div class="grande">${qta(v[v.length - 1])} ${c}</div>
+      <div class="piccolo" id="infoQ" style="min-height:16px"></div>
+      <svg id="gQ" class="wg" height="130" role="img" aria-label="Quantità di ${c} posseduta nel tempo"></svg>
+      <div class="assi"><span>${giorno(x0)}</span><span>${giorno(x1)}</span></div>
+      ${bottoniScala()}
+      ${fonte()}
+    </div>`;
+  }
   function cardMoneta(c, conOrdini) {
     const m = D.m[c], val = (m.q || 0) * m.p, ord = m.o || [];
     const carico = m.pm ? ` · carico medio ${prz(m.pm)} (${pc(m.p / m.pm - 1, 0)})` : "";
@@ -602,7 +621,7 @@
   // storico.bin = storico CEX.IO cifrato (AES-GCM); la chiave arriva solo nel link dopo "#" (D.k).
   // Dal giorno dopo la fine dello storico si continua con il portafoglio ombra del bot (D.ci, D.e)
   // e con i prezzi pubblici giornalieri (prezzi.json).
-  let S = null, selDay = null, fileStorico = null;
+  let S = null, selDay = null, fileStorico = null, storicoNo = false;
   const GIORNI = ["dom", "lun", "mar", "mer", "gio", "ven", "sab"];
   async function caricaStorico() {
     if (!D.k || !window.crypto || !crypto.subtle || typeof DecompressionStream === "undefined") return null;
@@ -826,7 +845,7 @@
         <div class="lab">${c}</div>
         <div class="medio" style="margin-top:2px">Non più posseduta</div>
         <div class="piccolo">compare solo nello storico${u ? ` · ultimo movimento il ${giorno(u)}` : ""}</div>
-      </div>` + cardGuadagniMoneta(c);
+      </div>` + cardQuantita(c) + cardGuadagniMoneta(c);
     } else {
       const c = wcoin, m = D.m[c], val = (m.q || 0) * m.p;
       const ora = m.pm ? (m.q || 0) * (m.p * (1 - (m.sp || 0)) - m.pm) : 0;
@@ -834,7 +853,7 @@
         <div class="riga"><span class="lab">Valore ${c}</span><span class="piccolo">dati delle ${hh}</span></div>
         <div class="grande">${eur(val)}</div>
         <div class="piccolo">${qta(m.q || 0)} ${c} · prezzo ${prz(m.p)}${m.pm ? ` · carico medio ${prz(m.pm)} (${pc(m.p / m.pm - 1, 0)})` : ""}${m.pm ? ` · se vendessi tutto ora <b style="color:${colSegno(ora)}">${segnoEur(ora)}</b>` : ""}</div>
-      </div>` + cardMoneta(c, true) + cardGuadagniMoneta(c);
+      </div>` + cardMoneta(c, true) + cardQuantita(c) + cardGuadagniMoneta(c);
     }
     h += `<div class="nota">Dati dell'ultimo giro del bot (${hh}). ${D.g ? "Per aggiornarli tocca <b>🔄 Aggiorna</b>." : "Per aggiornarli scrivi <b>ordine</b> al bot."}<br>
       <b>Simulazione: nessun ordine reale.</b></div>`;
@@ -856,6 +875,13 @@
       const pC = pannello("gC", 110, [{ v: H.g[wcoin], col: "var(--arancio)" }], null, true);
       disegnaW(pC);
       tocco(pC, "infoC", (i, ult) => `${ult ? "oggi" : giorno(H.t[i])} · cumulati <b style="color:${colSegno(H.g[wcoin][i])}">${segnoEur(H.g[wcoin][i])}</b>`);
+    }
+    const vQ = wcoin !== "tot" && serieQta(wcoin);
+    if (vQ) {
+      const k = S.C.indexOf(wcoin), pQ = pannello("gQ", 130, [{ v: vQ, col: "var(--blu)", area: true, gradini: true }], null, true);
+      pQ.assiY = true; pQ.fmt = v => v >= 1000 ? num(v, 0) : v ? v.toLocaleString("it-IT", { maximumSignificantDigits: 4 }) : "0";
+      disegnaW(pQ);
+      tocco(pQ, "infoQ", (i, ult) => `${ult ? "oggi" : giorno(H.t[i])} · <b>${qta(vQ[i])} ${wcoin}</b> · valore <b>${eur(vQ[i] * S.px[i][k])}</b>`);
     }
     [...$("wfiltro").children].forEach(b => b.onclick = () => {
       if (b.dataset.c === "altre") menuAltre = !menuAltre; else { wcoin = b.dataset.c; menuAltre = false; }
@@ -905,10 +931,10 @@
   // storico giorno per giorno: serve il file cifrato e (per i giorni dopo lo storico) i prezzi pubblici
   function provaStorico() {
     if (S || !fileStorico || !pFatto) return;
-    try { S = costruisciStorico(fileStorico); H = S.H; selDay = S.N - 1; } catch (e) { S = null; return; }
+    try { S = costruisciStorico(fileStorico); H = S.H; selDay = S.N - 1; } catch (e) { S = null; storicoNo = true; }
     if (vista === "w") wallet();
   }
-  caricaStorico().then(F => { fileStorico = F; provaStorico(); });
+  caricaStorico().then(F => { fileStorico = F; if (F) provaStorico(); else { storicoNo = true; if (vista === "w" && wcoin !== "tot") wallet(); } });
 })();
 </script>
 </body>
