@@ -286,6 +286,14 @@
   }
   const fattore = d => Math.min(D.x || 3, 1 + (D.kp || 10) * Math.abs(d));
 
+  // come il bot: parti da circa 20 €, ognuna a un livello più alto e con almeno 0,50 € netti
+  function dopoAcquisto(m, p, e) {
+    const [parte, maxParti, minimo] = D.pz || [20, 5, 0.5], n = Math.max(1, Math.min(maxParti, Math.floor(e / parte + 0.025)));
+    const costo = p * 1.0009, r = Math.max(m.rc || 0, (1 + minimo / (e / n)) / 0.9991 - 1);
+    const liv = Array.from({ length: n }, (_, i) => `${prz(costo * (1 + r * (i + 1)))} (+${num(r * (i + 1) * 100, 1)}%)`);
+    return `Dopo l'acquisto il bot mette in vendita da solo${n > 1 ? ` in ${n} parti` : ""} a ${liv.join(" e ")}.`;
+  }
+
   function aggiorna() {
     if (vista !== "o") return;
     const { m, dist, p, e, q, max, ok } = stato(), B = latoO === "B";
@@ -294,7 +302,7 @@
     $("importo").textContent = eur(e);
     $("quantita").textContent = "≈ " + qta(q) + " " + coin;
     $("bProp").textContent = B ? `📈 proporz. ${eur(Math.min(max, (m.tr || minEur) * fattore(dist)))}` : massimo(m.p) < maxEur ? "tutto" : "massimo";
-    if (B) $("cassa").textContent = `Euro liberi ${eur(D.lib)} · massimo per ordine ${eur(maxEur)}. Dopo l'acquisto il bot mette in vendita da solo a ${prz(p * (1 + (m.rc || 0)))} (+${num((m.rc || 0) * 100, 1)}%).`;
+    if (B) $("cassa").textContent = `Euro liberi ${eur(D.lib)} · massimo per ordine ${eur(maxEur)}. ${dopoAcquisto(m, p, e)}`;
     else {
       const g = q * (p * 0.9991 - (m.pm || 0));
       $("cassa").innerHTML = `Liberi ${qta(m.av || 0)} ${coin} (${eur((m.av || 0) * m.p)}) · massimo per ordine ${eur(maxEur)}.<br>Rispetto al costo medio di ${prz(m.pm || 0)}: <b style="color:${colSegno(g)}">${segnoEur(g)}</b>`;
