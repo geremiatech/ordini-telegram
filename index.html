@@ -2,6 +2,7 @@
 <html lang="it">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://telegram.org; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://api.github.com; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <meta name="referrer" content="no-referrer">
 <title>Nuovo ordine</title>
@@ -65,7 +66,7 @@
   .ord .dist { color: var(--hint); font-size: 13px; }
   .ord .gu { display: block; font-size: 12px; color: var(--hint); margin-top: 1px; }
   .vendi { flex: none; align-self: center; border: 0; border-radius: 9px; padding: 6px 10px; font: 600 13px inherit;
-           font-family: inherit; background: var(--verde); color: #fff; }
+           font-family: inherit; background: transparent; box-shadow: inset 0 0 0 1px var(--hint); color: var(--tx); }
   .vendi:disabled { background: transparent; color: var(--hint); border: 1px solid var(--hint); opacity: .6; }
   .kpis { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 10px; }
   .kpi { background: var(--bg); border-radius: 10px; padding: 8px 10px; }
@@ -106,6 +107,8 @@
   <div class="giro" id="giro"><span id="giroTesto"></span><button id="bGiro">🔄 Aggiorna</button></div>
   <div id="vWallet"></div>
   <div id="vOrdine">
+  <div class="schede" id="lati"><button data-l="B">Compra</button><button data-l="S">Vendi</button></div>
+  <div class="avviso" id="spento" style="margin:0 0 10px"></div>
   <div class="monete" id="monete"></div>
 
   <div class="card">
@@ -114,14 +117,14 @@
     <svg id="grafico" viewBox="0 0 320 150" preserveAspectRatio="none" role="img" aria-label="Andamento del prezzo"></svg>
     <div class="assi"><span id="xInizio"></span><span id="yRange"></span><span id="xFine"></span></div>
     <div class="scale" id="scale"></div>
-    <div class="piccolo" style="margin-top:6px"><span style="color:var(--arancio)">━</span> il tuo prezzo · <span style="color:var(--verde)">┅</span> acquisti già approvati</div>
+    <div class="piccolo" style="margin-top:6px"><span style="color:var(--arancio)">━</span> il tuo prezzo · <span style="color:var(--verde)">┅</span> ordini già aperti</div>
   </div>
 
   <div class="card">
-    <div class="lab">Prezzo di acquisto</div>
+    <div class="lab" id="labPrezzo">Prezzo di acquisto</div>
     <div class="riga"><span class="grande" id="prezzo"></span><span class="medio" id="distanza"></span></div>
-    <input type="range" id="sPrezzo" min="0" max="300" step="1" aria-label="Prezzo di acquisto">
-    <div class="riga piccolo"><span>−30%</span><span>prezzo attuale</span></div>
+    <input type="range" id="sPrezzo" min="0" max="300" step="1" aria-label="Prezzo dell'ordine">
+    <div class="riga piccolo"><span id="etSx">−30%</span><span id="etDx">subito</span></div>
   </div>
 
   <div class="card">
@@ -136,11 +139,11 @@
   </div>
 
   <button id="invia">Invia ordine</button>
-  <div class="nota">L'ordine resta in attesa e si esegue da solo se il prezzo scende fin lì.<br><span id="notaGiro">Il bot lo registra al suo prossimo giro.</span> <b>Simulazione: nessun ordine reale.</b></div>
+  <div class="nota"><b>Ordine vero, con soldi veri.</b> Resta in attesa su Revolut X e si esegue da solo se il prezzo arriva lì. Commissione circa 0,09%.<br><span id="notaGiro"></span></div>
   </div>
 </div>
 <div class="toast" id="toast" role="status"></div>
-<div id="vuoto">Apri questa pagina dai pulsanti <b>🛒 Nuovo ordine</b> o <b>👛 Wallet</b> nella chat del bot.</div>
+<div id="vuoto">Apri questa pagina dal pulsante <b>Wallet</b> accanto al campo di testo, nella chat del bot.</div>
 
 <script>
 (async function () {
@@ -176,7 +179,7 @@
   }
   const D = await leggiDati();
   let vista = /(^|[#&])v=w(&|$)/.test(location.hash) ? "w" : "o";
-  if (!D || !D.m || !Object.keys(D.m).length) {
+  if (!D || D.v !== 2 || !D.m || !Object.keys(D.m).length || !Object.keys(D.m).every(c => /^[A-Z0-9]{2,10}$/.test(c)) || (D.r && !/^[\w.-]+\/[\w.-]+$/.test(D.r))) {
     document.getElementById("app").style.display = "none";
     document.getElementById("vuoto").style.display = "block";
     return;
@@ -227,7 +230,12 @@
 
   const monete = Object.keys(D.m);
   let coin = monete[0];
-  const minEur = Math.max(1, D.min || 1);
+  const minEur = Math.max(1, D.min || 1), maxEur = D.max || 50;
+  let latoO = "B";                                         // B = compra, S = vendi
+  const giu = (x, n = 2) => Math.floor(x * 10 ** n + 1e-6) / 10 ** n;
+  // massimo per un ordine: il limite di sicurezza e quello che c'è di libero (euro o cripto)
+  const massimo = p => giu(Math.min(maxEur, latoO === "B" ? D.lib / 1.001 : (D.m[coin].av || 0) * p));
+  [...$("lati").children].forEach(b => b.onclick = () => { latoO = b.dataset.l; imposta(); });
 
   // età dei dati
   const minuti = Math.round((Date.now() / 1000 - D.t) / 60);
@@ -246,54 +254,56 @@
     $("monete").appendChild(b);
   });
 
-  function cfgImporto() {
-    const m = D.m[coin];
-    const max = Math.max(minEur, Math.min(D.lib, Math.max(3 * (m.tr || 10), 30)));
-    const step = 0.01;
-    return { max, step };
-  }
-
   function imposta() {
     [...$("monete").children].forEach(b => b.classList.toggle("on", b.textContent === coin));
-    const m = D.m[coin];
+    [...$("lati").children].forEach(b => b.classList.toggle("on", b.dataset.l === latoO));
+    const m = D.m[coin], B = latoO === "B";
     $("titolo").textContent = `${coin} · ora ${prz(m.p)}`;
-    $("sPrezzo").value = 270;                          // −3% di partenza (a destra = prezzo attuale)
-    const { max, step } = cfgImporto();
-    const s = $("sImporto");
-    s.min = minEur; s.max = max; s.step = step;
-    s.value = Math.min(max, Math.max(minEur, m.tr || minEur));
-    $("bCost").textContent = `costante ${eur(m.tr || minEur)}`;
+    $("labPrezzo").textContent = B ? "Prezzo di acquisto" : "Prezzo di vendita";
+    $("etSx").textContent = B ? "−30%" : "subito"; $("etDx").textContent = B ? "subito" : "+50%";
+    $("sPrezzo").max = B ? 300 : 500; $("sPrezzo").value = B ? 270 : 30;       // di partenza −3% o +3%
+    const max = Math.max(minEur, massimo(m.p)), s = $("sImporto");
+    s.min = minEur; s.max = max; s.step = 0.01; s.value = B ? Math.min(max, m.tr || minEur) : max;
+    $("bCost").textContent = B ? `costante ${eur(m.tr || minEur)}` : "metà del massimo";
+    $("spento").textContent = D.on ? "" : "Gli ordini veri sono spenti: per accenderli scrivi al bot «attiva ordini veri».";
     aggiorna();
   }
 
   function stato() {
-    const m = D.m[coin];
-    const dist = (300 - $("sPrezzo").value) / 1000;       // 0 … 0,30
-    const p = arrot(m.p * (1 - dist), dec(m.p) + 1);
-    const e = Number($("sImporto").value);
-    return { m, dist, p, e };
+    const m = D.m[coin], x = Number($("sPrezzo").value);
+    const dist = latoO === "B" ? (x - 300) / 1000 : x / 1000;                  // −0,30 … 0 oppure 0 … +0,50
+    // a 0 = "subito": il prezzo attuale è a metà tra chi compra e chi vende, quindi si accetta la differenza (m.sp)
+    // più lo 0,2%; Revolut X esegue comunque al miglior prezzo disponibile, mai peggio di questo limite
+    const scarto = dist === 0 ? (latoO === "B" ? 1 : -1) * ((m.sp || 0) + 0.002) : 0;
+    const p = arrot(m.p * (1 + dist + scarto), dec(m.p) + 1), max = massimo(p);
+    $("sImporto").max = Math.max(minEur, max);
+    const e = Math.min(Number($("sImporto").value), Math.max(minEur, max));
+    // vendita di tutto il disponibile: la quantità esatta, senza resti di arrotondamento
+    const q = latoO === "S" && e >= giu((m.av || 0) * p) ? m.av : e / p;
+    return { m, dist, p, e, q, max, ok: max >= minEur && !!D.on };
   }
+  const fattore = d => Math.min(D.x || 3, 1 + (D.kp || 10) * Math.abs(d));
 
   function aggiorna() {
     if (vista !== "o") return;
-    const { m, dist, p, e } = stato();
+    const { m, dist, p, e, q, max, ok } = stato(), B = latoO === "B";
     $("prezzo").textContent = prz(p);
-    $("distanza").textContent = dist === 0 ? "al prezzo attuale" : "−" + num(dist * 100, 1) + "%";
+    $("distanza").textContent = dist === 0 ? (B ? "subito, al massimo" : "subito, almeno") : (dist < 0 ? "−" : "+") + num(Math.abs(dist) * 100, 1) + "%";
     $("importo").textContent = eur(e);
-    const q = e / p;
-    $("quantita").textContent = "≈ " + q.toLocaleString("it-IT", { maximumSignificantDigits: 5 }) + " " + coin;
-    const fatt = Math.min(D.x || 3, 1 + (D.k || 10) * dist);
-    $("bProp").textContent = `📈 proporz. ${eur((m.tr || minEur) * fatt)} (×${num(fatt, 2)})`;
-    $("cassa").textContent = `Cassa libera ${eur(D.lib)} → dopo l'ordine ${eur(D.lib - e)}`;
-    $("avviso").textContent = D.lib < minEur ? "Cassa libera esaurita: non puoi aggiungere acquisti." :
-      dist === 0 ? "Al prezzo attuale l'acquisto avviene subito al prossimo giro del bot." : "";
-    disegna(p);
-    const testo = `Compra ${eur(e)} di ${coin} a ${prz(p)}`;
-    if (tg && tg.MainButton) {
-      tg.MainButton.setParams({ text: testo, is_visible: D.lib >= minEur, is_active: D.lib >= minEur });
-    } else {
-      $("invia").style.display = "block"; $("invia").textContent = testo;
+    $("quantita").textContent = "≈ " + qta(q) + " " + coin;
+    $("bProp").textContent = B ? `📈 proporz. ${eur(Math.min(max, (m.tr || minEur) * fattore(dist)))}` : "massimo";
+    if (B) $("cassa").textContent = `Euro liberi ${eur(D.lib)} · massimo per ordine ${eur(maxEur)}. Dopo l'acquisto il bot mette in vendita da solo a ${prz(p * (1 + (m.rc || 0)))} (+${num((m.rc || 0) * 100, 1)}%).`;
+    else {
+      const g = q * (p * 0.9991 - (m.pm || 0));
+      $("cassa").innerHTML = `Liberi ${qta(m.av || 0)} ${coin} (${eur((m.av || 0) * m.p)}) · massimo per ordine ${eur(maxEur)}.<br>Rispetto al costo medio di ${prz(m.pm || 0)}: <b style="color:${colSegno(g)}">${segnoEur(g)}</b>`;
     }
+    $("avviso").textContent = max < minEur ? (B ? "Non ci sono euro liberi sul conto Revolut X: versali prima di comprare." :
+        m.sk > 0 ? `${coin} è in staking: sbloccalo nell'app Revolut X per poterlo vendere.` : `Non c'è ${coin} libero da vendere.`) :
+      dist === 0 ? `Si esegue appena arriva, al miglior prezzo disponibile: ${B ? "mai sopra" : "mai sotto"} ${prz(p)}.` : "";
+    disegna(p);
+    const testo = `${B ? "Compra" : "Vendi"} ${eur(e)} di ${coin} a ${dist === 0 ? (B ? "max " : "min ") : ""}${prz(p)}`;
+    if (tg && tg.MainButton && tg.initData !== undefined) tg.MainButton.setParams({ text: testo, is_visible: ok, is_active: ok });
+    else { $("invia").style.display = "block"; $("invia").textContent = testo; $("invia").disabled = !ok; }
   }
 
   function disegna(sel) {
@@ -310,7 +320,7 @@
       $("xFine").textContent = data(pts[pts.length - 1][0], sc.giorni);
       $("yRange").textContent = `min ${prz(Math.min(...serie))} · max ${prz(Math.max(...serie))}`;
     }
-    const livelli = (m.a || []).filter(a => a > 0);
+    const livelli = (m.o || []).map(o => o[1]);
     const tutti = serie.concat([sel, m.p]);
     let lo = Math.min(...tutti), hi = Math.max(...tutti);
     const marg = (hi - lo) * 0.06 || hi * 0.01; lo -= marg; hi += marg;
@@ -365,50 +375,61 @@
 
   // Manda l'ordine al bot. Prima strada: tramite GitHub con la firma di Telegram (la pagina resta aperta e
   // il giro parte subito). Se non riesce: il metodo di Telegram, che chiude la pagina.
-  let inInvio = false;
+  // Se l'esito è incerto e si riprova lo stesso ordine, l'identificativo resta uguale: il bot lo esegue una volta sola.
+  let inInvio = false; const incerti = {};
   async function mandaAlBot(obj, fatto) {
     if (inInvio) return;
     inInvio = true;
-    obj.id = nuovoId();
+    const firmaObj = JSON.stringify(obj);
+    obj.id = incerti[firmaObj] = incerti[firmaObj] || nuovoId();
     const dati = JSON.stringify(obj);
     try {
-      if (D.g && D.r && tg && tg.initData && await avviaGiro({ ordine: dati, firma: tg.initData })) { fatto(); return; }
-      if (tg && tg.sendData && tg.initData !== undefined) {
+      if (D.g && D.r && tg && tg.initData && await avviaGiro({ ordine: dati, firma: tg.initData })) { delete incerti[firmaObj]; fatto(); return; }
+      if (tg && tg.sendData && tg.initData !== undefined && !tg.initData) {
         // metodo di riserva: funziona solo se la pagina è aperta dai pulsanti della tastiera (e la chiude)
         try { tg.sendData(dati); }
-        catch (x) { avviso("Invio non riuscito: GitHub non risponde. Riprova tra poco.", false); }
+        catch (x) { avviso("Invio non riuscito: apri la pagina dal pulsante Wallet accanto al campo di testo.", false); }
       }
-      else alert("Apri la pagina da Telegram per inviare l'ordine.\n" + dati);
+      else avviso(tg && tg.initData ? "Non so se l'ordine è partito. Guarda la chat tra 2 minuti prima di riprovare." : "Apri la pagina da Telegram per inviare l'ordine.", false);
     } finally {
       inInvio = false;
       if (tg && tg.MainButton) tg.MainButton.hideProgress();
     }
   }
 
+  function conferma(testo, si) {
+    if (tg && tg.showConfirm && tg.initData !== undefined) tg.showConfirm(testo, ok => { if (ok) si(); });
+    else if (confirm(testo)) si();
+  }
+  // la firma di Telegram vale 30 minuti dall'apertura: meglio dirlo prima di inviare
+  function scaduta() {
+    const t = tg && tg.initDataUnsafe && tg.initDataUnsafe.auth_date;
+    if (!t || Date.now() / 1000 - t < 28 * 60) return false;
+    avviso("La pagina è aperta da troppo tempo: chiudila e riaprila dal pulsante Wallet, poi ripeti.", false); return true;
+  }
   function invia() {
-    const { p, e } = stato();
-    if (D.lib < minEur || inInvio) return;
-    if (tg && tg.MainButton) tg.MainButton.showProgress();
-    const c = coin;
-    mandaAlBot({ v: 1, c: c, p: p, e: e, t: D.t }, () => {
-      // l'ordine è partito: lo mostro subito nella pagina (il bot lo conferma in chat al giro)
-      D.lib = Math.max(0, D.lib - e);
-      D.m[c].a = (D.m[c].a || []).concat([p]);
-      const r = ["B", p, e, "m"]; r.inviato = true;
-      D.m[c].o.push(r); D.m[c].o.sort((x, y) => y[1] - x[1]);
-      if (D.w) D.w.imp = (D.w.imp || 0) + e;
-      imposta(); aggiorna();
-      avviso(`✓ Ordine inviato: compra ${eur(e)} di ${c} a ${prz(p)}. Conferma in chat tra 1–2 minuti.`, true);
+    const { m, p, e, q, ok } = stato(), c = coin, l = latoO, B = l === "B";
+    if (!ok || inInvio || scaduta()) return;
+    const cosa = `${B ? "compra" : "vendi"} ${eur(e)} di ${c} a ${prz(p)}`;
+    conferma(`ORDINE VERO su Revolut X:\n${cosa} (circa ${qta(q)} ${c}).\nConfermi?`, () => {
+      if (tg && tg.MainButton) tg.MainButton.showProgress();
+      const obj = { v: 2, a: B ? "compra" : "vendi", c: c, p: p, t: D.t };
+      if (B) obj.e = e; else obj.q = q;
+      mandaAlBot(obj, () => {
+        // l'ordine è partito: lo mostro subito nella pagina (il bot lo conferma in chat al giro)
+        if (B) D.lib = Math.max(0, giu(D.lib - e * 1.001)); else m.av = Math.max(0, m.av - q);
+        const r = [l, p, e, "m", "", q, m.pm]; r.inviato = true;
+        m.o.push(r); m.o.sort((x, y) => y[1] - x[1]);
+        imposta();
+        avviso(`✓ Ordine partito: ${cosa}. Aspetta la conferma in chat tra 1–2 minuti.`, true);
+      });
     });
   }
 
   $("sPrezzo").addEventListener("input", aggiorna);
   $("sImporto").addEventListener("input", aggiorna);
-  $("bCost").onclick = () => { $("sImporto").value = D.m[coin].tr || minEur; aggiorna(); };
-  $("bProp").onclick = () => {
-    const { m, dist } = stato();
-    $("sImporto").value = (m.tr || minEur) * Math.min(D.x || 3, 1 + (D.k || 10) * dist); aggiorna();
-  };
+  $("bCost").onclick = () => { const { m, max } = stato(); $("sImporto").value = latoO === "B" ? m.tr || minEur : max / 2; aggiorna(); };
+  $("bProp").onclick = () => { const { m, dist, max } = stato(); $("sImporto").value = latoO === "B" ? (m.tr || minEur) * fattore(dist) : max; aggiorna(); };
   $("invia").onclick = invia;
   if (tg && tg.MainButton) tg.MainButton.onClick(invia);
 
@@ -422,21 +443,7 @@
   function qta(q) {
     return q >= 1000 ? num(q, 0) : q >= 1 ? num(q, 4).replace(/,?0+$/, "") : q.toLocaleString("it-IT", { maximumSignificantDigits: 6 });
   }
-  // storico: con dz=1 le serie sono differenze dal punto precedente (link più corto)
-  if (D.h && D.h.dz) {
-    const somma = a => { let s = 0; return a.map(x => s += x); };
-    ["t", "val", "v"].forEach(k => { if (D.h[k]) D.h[k] = somma(D.h[k]); });
-    Object.keys(D.h.g || {}).forEach(k => D.h.g[k] = somma(D.h.g[k]));
-    if (D.h.gi) {                                     // per moneta: un valore a fine mese -> su tutti i punti
-      const gi = somma(D.h.gi);
-      Object.keys(D.h.g).filter(k => k !== "tot").forEach(k => {
-        const m = D.h.g[k], pieno = []; let j = -1;
-        D.h.t.forEach((_, i) => { while (j + 1 < gi.length && gi[j + 1] <= i) j++; pieno.push(j >= 0 ? m[j] : 0); });
-        D.h.g[k] = pieno;
-      });
-    }
-  }
-  let H = D.h && D.h.t && D.h.t.length ? D.h : null;
+  let H = null;                                          // storia del Wallet: arriva da storico.bin (costruisciStorico)
   const movFiltro = { d: true, p: true, t: true, g: true };   // depositi, prelievi, trasferimenti, linea guadagni
   let movTutti = false;
   const NOMI_MOV = { d: "Deposito", p: "Prelievo", t: "Cripto trasferite a Revolut X" };
@@ -532,9 +539,9 @@
   const fonte = () => H.o ? `<div class="piccolo" style="margin-top:4px">dati: ${H.o}</div>` : "";
 
   function cardAndamento() {
-    if (!H) return `<div class="card"><div class="lab">Andamento del Wallet</div><div class="piccolo" style="margin-top:4px">${D.h && D.h.nh
-      ? "Per vedere lo storico apri il Wallet dal pulsante <b>👛 Wallet</b> della chat." : "Lo storico arriva al prossimo giro del bot."}</div></div>`;
-    const [x0, x1] = finestra(), haT = (H.mv || []).some(m => m[2] === "t"), haSim = (H.mv || []).some(m => m[3]);
+    if (!H) return `<div class="card"><div class="lab">Andamento del Wallet</div><div class="piccolo" style="margin-top:4px">${
+      storicoNo || !D.k ? "Storico non disponibile: controlla la connessione e riapri il Wallet." : "Carico lo storico…"}</div></div>`;
+    const [x0, x1] = finestra(), haT = (H.mv || []).some(m => m[2] === "t");
     const chip = (k, seg, col, testo) => `<button class="chip${movFiltro[k] ? " on" : ""}" data-k="${k}" aria-pressed="${movFiltro[k]}"><span style="color:${col}">${seg}</span> ${testo}</button>`;
     return `<div class="card">
       <div class="riga"><span class="lab">Andamento del Wallet</span><span class="piccolo">${giorno(x0)} – ${giorno(x1)}</span></div>
@@ -544,36 +551,13 @@
       <div class="assi"><span>${giorno(x0)}</span><span>${giorno(x1)}</span></div>
       ${bottoniScala()}
       <div class="piccolo" style="margin-top:6px"><span style="color:var(--blu)">━</span> valore del Wallet (euro + cripto) ·
-        <span style="color:var(--hint)">┅</span> versato netto (depositi − prelievi)${movFiltro.g ? ` · <span style="color:var(--arancio)">━</span> guadagni/perdite realizzati, cumulati` : ""}${haSim ? ` · <span style="color:var(--verde)">△</span> simulato` : ""}</div>
+        <span style="color:var(--hint)">┅</span> versato netto (depositi − prelievi)${movFiltro.g ? ` · <span style="color:var(--arancio)">━</span> guadagni/perdite realizzati, cumulati` : ""}</div>
       ${fonte()}
     </div>`;
   }
-  function cardMovimenti() {
-    if (!H || !(H.mv || []).length) return "";
-    const [x0, x1] = finestra();
-    const nelPeriodo = H.mv.filter(m => m[0] >= x0 - 24 && m[0] <= x1 + 24);
-    const somma = k => nelPeriodo.filter(m => m[2] === k).reduce((s, m) => s + m[1], 0);
-    const dep = somma("d"), pre = -somma("p");
-    const lista = nelPeriodo.filter(m => movFiltro[m[2]]).sort((a, b) => b[0] - a[0]);
-    const mostra_ = movTutti ? lista : lista.slice(0, 8);
-    let h = `<div class="card">
-      <div class="riga"><span class="lab">Movimenti</span><span class="piccolo">${giorno(x0)} – ${giorno(x1)}</span></div>
-      <table class="tot"><tr><td>Versato</td><td>${eur(dep)}</td></tr><tr><td>Prelevato</td><td>${eur(pre)}</td></tr>
-        <tr><td><b>Versato netto</b></td><td><b>${segnoEur(dep - pre)}</b></td></tr></table>`;
-    if (!lista.length) h += `<div class="piccolo" style="margin-top:6px">Nessun movimento con questi filtri nel periodo.</div>`;
-    mostra_.forEach(([t, e, k, sim]) => {
-      const col = k === "d" ? "var(--verde)" : k === "p" ? "var(--rosso)" : "var(--arancio)";
-      h += `<div class="ord"><span class="pt" style="background:${col}"></span>
-        <span class="cosa">${NOMI_MOV[k]}${sim ? `<span class="tag">simulato</span>` : ""}<span class="gu">${giorno(t)}${k === "t" ? " · al costo di carico, restano tue" : ""}</span></span>
-        <span class="medio">${segnoEur(e)}</span></div>`;
-    });
-    if (lista.length > 8) h += `<button class="altri" id="bMov">${movTutti ? "Mostra meno" : `Mostra tutti (${lista.length})`}</button>`;
-    return h + `</div>`;
-  }
   function cardGuadagniMoneta(c) {
     if (!H || !H.g || !H.g[c]) return `<div class="card"><div class="lab">Guadagni/perdite realizzati ${c}</div>
-      <div class="piccolo" style="margin-top:4px">${!H && D.h && D.h.nh ? "Per vedere lo storico apri il Wallet dal pulsante <b>👛 Wallet</b> della chat."
-        : `Nessuna vendita di ${c} nello storico.`}</div></div>`;
+      <div class="piccolo" style="margin-top:4px">${H ? `Nessuna vendita di ${c} nello storico.` : storicoNo || !D.k ? "Storico non disponibile." : "Carico lo storico…"}</div></div>`;
     const [x0, x1] = finestra(), ult = H.g[c][H.g[c].length - 1];
     return `<div class="card">
       <div class="riga"><span class="lab">Guadagni/perdite realizzati ${c}</span><span class="piccolo">${giorno(x0)} – ${giorno(x1)}</span></div>
@@ -591,7 +575,7 @@
     const v = serieQta(c), tit = `Quantità posseduta ${c}`;
     if (!v) return `<div class="card"><div class="lab">${tit}</div><div class="piccolo" style="margin-top:4px">${
       S ? `Nessun movimento di ${c} nello storico.` : D.k ? (storicoNo ? "Storico non disponibile: controlla la connessione e riapri il Wallet." : "Carico lo storico…")
-        : "Per vedere lo storico apri il Wallet dal pulsante <b>👛 Wallet</b> della chat."}</div></div>`;
+        : "Storico non disponibile."}</div></div>`;
     const [x0, x1] = finestra();
     return `<div class="card">
       <div class="riga"><span class="lab">${tit}</span><span class="piccolo">${giorno(x0)} – ${giorno(x1)}</span></div>
@@ -603,35 +587,25 @@
       ${fonte()}
     </div>`;
   }
-  function cardMoneta(c, conOrdini) {
-    const m = D.m[c], val = (m.q || 0) * m.p, ord = m.o || [];
-    const carico = m.pm ? ` · carico medio ${prz(m.pm)} (${pc(m.p / m.pm - 1, 0)})` : "";
-    let h = conOrdini ? `<div class="card"><div class="lab">Ordini aperti ${c}</div><div style="margin-top:2px">` :
-      `<div class="card" data-c="${c}">
-      <div class="riga"><span class="medio">${c}</span><span class="medio">${eur(val)}</span></div>
-      <div class="piccolo">${qta(m.q || 0)} ${c} · prezzo ${prz(m.p)}${carico}</div>
-      <div style="margin-top:6px">`;
+  function cardMoneta(c) {
+    const m = D.m[c], ord = m.o || [];
+    let h = `<div class="card"><div class="lab">Ordini aperti ${c}</div><div style="margin-top:2px">`;
     if (!ord.length) h += `<div class="piccolo">nessun ordine aperto</div>`;
-    ord.forEach(([lato, pr, e, tipo, pa, q, cex], i) => {
-      const acq = lato === "B", d = pr / m.p - 1;
-      let tag = ord[i].inviato ? `<span class="tag">⏳ inviato</span>` : tipo === "m" ? `<span class="tag">✋ tuo</span>` : tipo === "p" ? `<span class="tag">📈 proporz.</span>` : "";
-      let extra = "", bott = "";
-      if (!acq && pa && q) {
-        if (cex) tag += `<span class="tag">da CEX.IO</span>`;
-        const ora = q * (m.p * (1 - (m.sp || 0)) - pa), obiettivo = q * (pr - pa);
-        extra = `<span class="gu">se vendi ora <b style="color:${colSegno(ora)}">${segnoEur(ora)}</b> · al prezzo dell'ordine <b style="color:${colSegno(obiettivo)}">${segnoEur(obiettivo)}</b></span>`;
-        bott = `<button class="vendi" data-c="${c}" data-i="${i}" ${ora > 0 && !ord[i].inviato ? "" : "disabled"}>${ord[i].inviato ? "Inviata" : "Vendi ora"}</button>`;
-      }
+    ord.forEach((o, i) => {
+      const [lato, pr, e, tipo, vid, q, pa] = o, acq = lato === "B";
+      const tag = o.inviato ? "⏳ inviato" : o.annullo ? "⏳ annullo inviato" : { m: "✋ tuo", a: "🎯 automatico", e: "📱 dall'app" }[tipo];
+      const g = acq || !pa ? null : q * (pr * 0.9991 - pa);
       h += `<div class="ord"><span class="pt" style="background:${acq ? "var(--verde)" : "var(--rosso)"}"></span>
-        <span class="cosa">${acq ? "compra" : "vende"} ${eur(e)} a ${prz(pr)}${tag}${extra}</span><span class="dist">${pc(d)}</span>${bott}</div>`;
+        <span class="cosa">${acq ? "compra" : "vende"} ${eur(e)} a ${prz(pr)}<span class="tag">${tag}</span>${
+          g === null ? "" : `<span class="gu">se eseguito <b style="color:${colSegno(g)}">${segnoEur(g)}</b></span>`}</span>
+        <span class="dist">${pc(pr / m.p - 1)}</span>${vid && !o.annullo ? `<button class="vendi" data-c="${c}" data-i="${i}">Annulla</button>` : ""}</div>`;
     });
-    h += `</div>${conOrdini ? `<button class="nuovo" data-c="${c}">🛒 Nuovo ordine ${c}</button>` : ""}</div>`;
-    return h;
+    return h + `</div><div style="display:flex;gap:8px"><button class="nuovo" data-c="${c}" data-l="B">🛒 Compra ${c}</button><button class="nuovo" data-c="${c}" data-l="S">💶 Vendi ${c}</button></div></div>`;
   }
 
   // ---------------------------------------------------------------- storico giorno per giorno ("plancia")
   // storico.bin = storico CEX.IO cifrato (AES-GCM); la chiave arriva solo nel link dopo "#" (D.k).
-  // Dal giorno dopo la fine dello storico si continua con il portafoglio ombra del bot (D.ci, D.e)
+  // Dal giorno dopo la fine dello storico si continua con le operazioni vere su Revolut X (D.dp versamenti, D.e eseguiti, D.rt premi)
   // e con i prezzi pubblici giornalieri (prezzi.json).
   let S = null, selDay = null, fileStorico = null, storicoNo = false;
   const GIORNI = ["dom", "lun", "mar", "mer", "gio", "ven", "sab"];
@@ -678,9 +652,11 @@
       }
       dep[i] = d_; wd[i] = w_; fee[i] = f_;
     }
-    // dopo lo storico: portafoglio ombra del bot
+    // dopo lo storico: conto Revolut X
     const perGiorno = {};
-    if (D.ci) (perGiorno[giornoDi(D.ci[0])] = perGiorno[giornoDi(D.ci[0])] || []).push({ cap: D.ci[1], th: D.ci[0] });
+    const metti = (th, x) => (perGiorno[giornoDi(th)] = perGiorno[giornoDi(th)] || []).push(x);
+    (D.dp || []).forEach(x => metti(x[0], { cap: x[1], th: x[0] }));
+    (D.rt || []).forEach(x => metti(x[0], { ret: x }));
     (D.e || []).forEach(x => (perGiorno[giornoDi(x[0])] = perGiorno[giornoDi(x[0])] || []).push({ op: x }));
     const pxPub = (c, i) => {
       const ser = P && P.m && P.m[c] && P.m[c].d; if (!ser || !ser.v.length) return 0;
@@ -691,13 +667,18 @@
       for (let k = 0; k < K; k++) { qq[k] = q[i - 1][k]; cc[k] = cost[i - 1][k]; px[i][k] = px[i - 1][k]; }
       let eu = eur[i - 1];
       (perGiorno[i] || []).forEach(o => {
-        if (o.cap) { eu += o.cap; d_ += o.cap;
-          ev[i].push({ ora: new Date(o.th * 3600000).toTimeString().slice(0, 5), tipo: "VERSAMENTO", c: "EUR", q: o.cap, p: 0, tot: o.cap, comm: 0, nota: "euro virtuali del portafoglio ombra", sim: 1 }); return; }
-        const [th, c, lato, qn, pr, euro, gu] = o.op, k = C.indexOf(c);
+        const hm = th => new Date(th * 3600000).toTimeString().slice(0, 5);
+        if (o.cap) { eu += o.cap; if (o.cap > 0) d_ += o.cap; else w_ -= o.cap;
+          ev[i].push({ ora: hm(o.th), tipo: o.cap > 0 ? "VERSAMENTO" : "PRELIEVO", c: "EUR", q: o.cap, p: 0, tot: Math.abs(o.cap), comm: 0, nota: "Revolut X" }); return; }
+        if (o.ret) { const [th, c, dq] = o.ret, k = C.indexOf(c); if (k < 0) return;
+          if (dq < 0 && qq[k] > 0) cc[k] *= Math.max(0, 1 + dq / qq[k]);
+          qq[k] = Math.max(0, qq[k] + dq);
+          ev[i].push({ ora: hm(th), tipo: dq > 0 ? "PREMIO O ENTRATA" : "USCITA", c, q: dq, p: 0, tot: 0, comm: 0, nota: "Revolut X" }); return; }
+        const [th, c, lato, qn, pr, euro] = o.op, k = C.indexOf(c);
         if (k < 0) return;
         if (lato === "A") { qq[k] += qn; cc[k] += euro; eu -= euro; }
-        else { const medio = qq[k] > 1e-15 ? cc[k] / qq[k] : 0; cc[k] -= medio * qn; qq[k] -= qn; eu += euro; realC[i][k] += gu; realG[i] += gu; }
-        ev[i].push({ ora: new Date(th * 3600000).toTimeString().slice(0, 5), tipo: lato === "A" ? "ACQUISTO" : "VENDITA", c, q: lato === "A" ? qn : -qn, p: pr, tot: euro, comm: 0, nota: "", sim: 1 });
+        else { const medio = qq[k] > 1e-15 ? cc[k] / qq[k] : 0; cc[k] -= medio * qn; qq[k] -= qn; eu += euro; realC[i][k] += euro - medio * qn; realG[i] += euro - medio * qn; }
+        ev[i].push({ ora: new Date(th * 3600000).toTimeString().slice(0, 5), tipo: lato === "A" ? "ACQUISTO" : "VENDITA", c, q: lato === "A" ? qn : -qn, p: pr, tot: euro, comm: 0, nota: "Revolut X, commissione compresa" });
       });
       for (let k = 0; k < K; k++) {
         q[i][k] = qq[k]; cost[i][k] = cc[k];
@@ -717,10 +698,10 @@
     const mv = [], u = {};
     ev.forEach((lista, i) => lista.forEach(x => {
       const th = (t0 + i * DAY) / 3600000 + 12;
-      if (x.c === "EUR") { if (x.tipo.startsWith("VERSAMENTO")) mv.push([th, x.q, "d", x.sim ? 1 : 0]); else if (x.tipo.startsWith("PRELIEVO")) mv.push([th, x.q, "p", 0]); }
+      if (x.c === "EUR") { if (x.tipo.startsWith("VERSAMENTO")) mv.push([th, x.q, "d", 0]); else if (x.tipo.startsWith("PRELIEVO")) mv.push([th, x.q, "p", 0]); }
       else { u[x.c] = th; if (x.tipo.startsWith("TRASFERIMENTO")) { const k = C.indexOf(x.c); mv.push([th, -(cost[i][k] / (q[i][k] || 1)) * Math.abs(x.q), "t", 0]); } }
     }));
-    const H_ = { o: "storico CEX.IO dal 2021 + portafoglio ombra del bot", t: [], val, v: [], g: Object.assign({ tot: cum }, gC), mv, u };
+    const H_ = { o: "storico CEX.IO dal 2021 + conto Revolut X", t: [], val, v: [], g: Object.assign({ tot: cum }, gC), mv, u };
     for (let i = 0; i < N; i++) { H_.t.push((t0 + i * DAY) / 3600000 + 12); H_.v.push(dep[i] - wd[i]); }
     return { F, N, C, t0, eur, dep, wd, fee, q, cost, px, realG, realC, ev, val, cum, fineCEX: F.n - 1, H: H_ };
   }
@@ -751,7 +732,7 @@
     const tasse = rg.r == null ? "regime pre-2023" : rg.soglia ? (ytd > rg.soglia ? "sopra soglia: imposta stimata " + eur(ytd * rg.r) : "sotto la soglia di 2.000 €: nessuna imposta")
                                                    : (ytd > 0 ? "imposta stimata " + eur(ytd * rg.r) : "nessuna imposta (minusvalenza)");
     const dopo = i > S.fineCEX;
-    let h = `<div class="riga"><span class="lab">Giorno per giorno</span><span class="piccolo">${dopo ? "Revolut X · portafoglio ombra" : "conto CEX.IO"}</span></div>
+    let h = `<div class="riga"><span class="lab">Giorno per giorno</span><span class="piccolo">${dopo ? "conto Revolut X" : "conto CEX.IO"}</span></div>
       <div class="giornoNav">
         <button id="gPm" title="Giorno con movimenti precedente">⏮</button><button id="gP" title="Giorno precedente">◀</button>
         <span class="medio" id="gData">${GIORNI[dataDi(i).getUTCDay()]} ${fmtG(i)}</span>
@@ -761,7 +742,7 @@
       <div class="piccolo" style="margin-top:2px">Tocca il grafico per scegliere il giorno.</div>
       <div class="kpis">
         ${kpi("Saldo totale", eur(tot), "euro + valore cripto")}
-        ${kpi("Euro sul conto", eur(S.eur[i]), dopo ? "cassa del portafoglio ombra" : "Wallet + Spot")}
+        ${kpi("Euro sul conto", eur(S.eur[i]), dopo ? "conto Revolut X" : "Wallet + Spot")}
         ${kpi("Valore cripto", eur(crip), "costo fiscale " + eur(costo))}
         ${kpi("Plus/minus latente", conSegno(lat), "valore cripto − costo")}
         ${kpi("Realizzato " + y + " a oggi", conSegno(ytd), tasse)}
@@ -794,7 +775,7 @@
     if (!lista.length) h += `<div class="piccolo">Nessun movimento in questo giorno.</div>`;
     lista.forEach(x => {
       const eurx = x.c === "EUR";
-      h += `<div class="ord"><span class="cosa">${x.ora} · ${x.tipo.toLowerCase()}${x.sim ? `<span class="tag">simulato</span>` : ""}
+      h += `<div class="ord"><span class="cosa">${x.ora} · ${x.tipo.toLowerCase()}
         <span class="gu">${eurx ? "" : `${qta(Math.abs(x.q))} ${x.c}${x.p ? " a " + prz(x.p) : ""}`}${x.comm ? ` · commissione ${eur(x.comm)}` : ""}${x.nota ? ` · ${x.nota}` : ""}</span></span>
         <span class="medio">${eurx ? segnoEur(x.q) : x.tot ? eur(x.tot) : ""}</span></div>`;
     });
@@ -822,6 +803,7 @@
     l.setAttribute("visibility", x >= 0 && x <= pAnd.W ? "visible" : "hidden");
   }
 
+  const m0sk = () => { const x = wcoin !== "tot" && D.m[wcoin]; return x && x.sk > 0 ? `<br>In staking: ${qta(x.sk)} ${wcoin} (non vendibili finché non li sblocchi).` : ""; };
   function wallet() {
     const W = D.w || {}, ore = new Date(D.t * 1000);
     const hh = String(ore.getHours()).padStart(2, "0") + ":" + String(ore.getMinutes()).padStart(2, "0");
@@ -835,21 +817,19 @@
     if (menuAltre && vendute.length)
       h += `<div class="menuAltre" id="wAltre">` + vendute.map(c => `<button data-c="${c}" class="${c === wcoin ? "on" : ""}">${c}</button>`).join("") + `</div>`;
     if (wcoin === "tot") {
-      const diff = (W.val || 0) - (W.fermo || 0), lib = Math.max(0, (W.tot || 0) - (W.imp || 0));
-      const qImp = W.tot ? (W.imp || 0) / W.tot : 0;
+      const lib = Math.max(0, (W.tot || 0) - (W.imp || 0)), qImp = W.tot ? (W.imp || 0) / W.tot : 0;
+      const nOrd = Object.values(D.m).reduce((n, m) => n + (m.o || []).length, 0);
       h += `<div class="card">
-        <div class="riga"><span class="lab">Valore portafoglio ombra</span><span class="piccolo">dati delle ${hh}</span></div>
+        <div class="riga"><span class="lab">Valore del conto Revolut X</span><span class="piccolo">dati delle ${hh}</span></div>
         <div class="grande">${eur(W.val || 0)}</div>
-        <div class="piccolo">rispetto al portafoglio fermo <b style="color:${colSegno(diff)}">${segnoEur(diff)}</b>
-          · guadagni incassati ${eur(W.plus || 0)}</div>
+        <div class="piccolo">ordini aperti ${nOrd} · ordini veri ${D.on ? "🟢 accesi" : "🔴 spenti"}</div>
       </div>` + cardAndamento() + cardGiorno() + `
       <div class="card">
-        <div class="riga"><span class="lab">Cassa del portafoglio ombra</span><span class="medio">${eur(W.tot || 0)}</span></div>
-        <div class="barra" role="img" aria-label="Cassa impegnata e libera">
+        <div class="riga"><span class="lab">Euro sul conto</span><span class="medio">${eur(W.tot || 0)}</span></div>
+        <div class="barra" role="img" aria-label="Euro impegnati e liberi">
           <i style="width:${(qImp * 100).toFixed(1)}%;background:var(--arancio)"></i><i style="flex:1;background:var(--verde)"></i></div>
-        <div class="riga piccolo"><span><span style="color:var(--arancio)">■</span> impegnata negli acquisti ${eur(W.imp || 0)}</span>
-          <span><span style="color:var(--verde)">■</span> libera ${eur(lib)}</span></div>
-        ${W.prop ? `<div class="piccolo" style="margin-top:6px">🛒 ${W.prop} scalini proposti aspettano la tua risposta nella chat</div>` : ""}
+        <div class="riga piccolo"><span><span style="color:var(--arancio)">■</span> impegnati negli acquisti ${eur(W.imp || 0)}</span>
+          <span><span style="color:var(--verde)">■</span> liberi ${eur(lib)}</span></div>
       </div>`;
     } else if (!D.m[wcoin]) {
       const c = wcoin, u = H.u && H.u[c];
@@ -865,10 +845,9 @@
         <div class="riga"><span class="lab">Valore ${c}</span><span class="piccolo">dati delle ${hh}</span></div>
         <div class="grande">${eur(val)}</div>
         <div class="piccolo">${qta(m.q || 0)} ${c} · prezzo ${prz(m.p)}${m.pm ? ` · carico medio ${prz(m.pm)} (${pc(m.p / m.pm - 1, 0)})` : ""}${m.pm ? ` · se vendessi tutto ora <b style="color:${colSegno(ora)}">${segnoEur(ora)}</b>` : ""}</div>
-      </div>` + cardMoneta(c, true) + cardQuantita(c) + cardGuadagniMoneta(c);
+      </div>` + cardMoneta(c) + cardQuantita(c) + cardGuadagniMoneta(c);
     }
-    h += `<div class="nota">Dati dell'ultimo giro del bot (${hh}). ${D.g ? "Per aggiornarli tocca <b>🔄 Aggiorna</b>." : "Per aggiornarli scrivi <b>ordine</b> al bot."}<br>
-      <b>Simulazione: nessun ordine reale.</b></div>`;
+    h += `<div class="nota">Dati dell'ultimo giro del bot (${hh}). ${D.g ? "Per aggiornarli tocca <b>🔄 Aggiorna</b>." : "Per aggiornarli scrivi <b>ordine</b> al bot."}${m0sk()}</div>`;
     $("vWallet").innerHTML = h;
     // grafici (dopo l'inserimento, per conoscere la larghezza)
     if (H && wcoin === "tot") {
@@ -902,25 +881,17 @@
     if ($("wAltre")) [...$("wAltre").children].forEach(b => b.onclick = () => { wcoin = b.dataset.c; menuAltre = false; wallet(); });
     [...$("vWallet").querySelectorAll(".wsc")].forEach(b => b.onclick = () => { wscala = b.dataset.k; wallet(); });
     [...$("vWallet").querySelectorAll(".card[data-c]")].forEach(el => el.onclick = () => { if (wcoin === "tot") { wcoin = el.dataset.c; wallet(); window.scrollTo(0, 0); } });
-    [...$("vWallet").querySelectorAll(".nuovo")].forEach(b => b.onclick = ev => { ev.stopPropagation(); coin = b.dataset.c; mostra("o"); imposta(); });
-    [...$("vWallet").querySelectorAll(".vendi")].forEach(b => b.onclick = ev => { ev.stopPropagation(); vendiOra(b.dataset.c, +b.dataset.i); });
+    [...$("vWallet").querySelectorAll(".nuovo")].forEach(b => b.onclick = ev => { ev.stopPropagation(); coin = b.dataset.c; latoO = b.dataset.l; mostra("o"); imposta(); });
+    [...$("vWallet").querySelectorAll(".vendi")].forEach(b => b.onclick = ev => { ev.stopPropagation(); annullaOrdine(b.dataset.c, +b.dataset.i); });
   }
 
-  function vendiOra(c, i) {
-    const m = D.m[c], [, pr, , , pa, q] = m.o[i];
-    const px = m.p * (1 - (m.sp || 0)), g = q * (px - pa);
-    const testo = `Vendere subito ${qta(q)} ${c} a circa ${prz(px)}?\nGuadagno circa ${eur(g)}.\n` +
-                  `L'ordine di vendita a ${prz(pr)} verrà annullato.\nIl bot vende ${D.g ? "entro 1–2 minuti" : "al suo prossimo giro"}, solo se è ancora in guadagno.`;
-    const obj = { v: 1, a: "vendi", c: c, q: q, pa: pa, t: D.t };
-    const fatto = () => {
-      m.o[i].inviato = true; wallet();
-      avviso(`✓ Vendita inviata: ${qta(q)} ${c}. Conferma in chat tra 1–2 minuti.`, true);
-    };
-    if (tg && tg.showConfirm && tg.initData !== undefined) {
-      tg.showConfirm(testo, ok => { if (ok) mandaAlBot(obj, fatto); });
-    } else if (confirm(testo)) {
-      mandaAlBot(obj, fatto);
-    }
+  function annullaOrdine(c, i) {
+    if (scaduta()) return;
+    const o = D.m[c].o[i], cosa = `${o[0] === "B" ? "acquisto" : "vendita"} di ${eur(o[2])} di ${c} a ${prz(o[1])}`;
+    conferma(`Annullare l'ordine vero?\n${cosa}${o[3] === "a" ? "\nÈ una vendita automatica: non verrà rimessa da sola." : ""}`, () =>
+      mandaAlBot({ v: 2, a: "annulla", c: c, o: o[4], t: D.t }, () => {
+        o.annullo = true; wallet(); avviso(`✓ Annullo inviato: ${cosa}. Conferma in chat tra 1–2 minuti.`, true);
+      }));
   }
 
   function mostra(v) {
@@ -937,7 +908,7 @@
     window.scrollTo(0, 0);
   }
   [...$("schede").children].forEach(b => b.onclick = () => mostra(b.dataset.v));
-  if (D.g && D.r) $("notaGiro").textContent = "La pagina resta aperta: il bot registra l'ordine subito e lo conferma in chat tra 1–2 minuti.";
+  if (D.g && D.r) $("notaGiro").textContent = "La pagina resta aperta: il bot conferma in chat tra 1–2 minuti.";
   imposta();
   mostra(vista);
   // storico giorno per giorno: serve il file cifrato e (per i giorni dopo lo storico) i prezzi pubblici
